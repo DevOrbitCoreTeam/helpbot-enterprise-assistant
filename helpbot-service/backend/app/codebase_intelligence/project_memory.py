@@ -22,13 +22,13 @@ def build_project_memory(repository: str, branch: str, files: list[dict[str, obj
         if language == "python":
             try:
                 tree = ast.parse(content)
-                imports = [
-                    f"import {node.name}"
-                    if isinstance(node, ast.Import)
-                    else f"from {node.module or '.'} import ..."
-                    for node in ast.walk(tree)
-                    if isinstance(node, (ast.Import, ast.ImportFrom))
-                ]
+                imports : list[str] = []
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        imports.extend(f"import {alias.name}" for alias in node.names)
+                    elif isinstance(node, ast.ImportFrom):
+                        imports.append(f"from {node.module or '.'} import ...")
+                
                 dependencies.update(imports)
                 symbols = [
                     f"{'class' if isinstance(node, ast.ClassDef) else 'function'} {node.name}"

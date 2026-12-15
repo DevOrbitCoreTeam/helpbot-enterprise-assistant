@@ -398,18 +398,18 @@ export class HelpBotAssistantElement extends HTMLElement {
   }
 
   _revealLauncher() {
-    if (!this.isConnected || this._isOpen) return;
+    if (this.isConnected === false || this._isOpen) return;
     const launcher = this.shadowRoot.querySelector('[data-action="toggle-open"]');
     if (!launcher) return;
 
-    launcher.classList.remove("is-hidden");
+    launcher.classList.toggle("is-hidden", false);
     launcher.removeAttribute("inert");
     launcher.setAttribute("aria-expanded", "false");
     launcher.setAttribute("aria-hidden", "false");
 
     if (this._focusTimer) clearTimeout(this._focusTimer);
     this._focusTimer = setTimeout(() => {
-      if (!this._isOpen && this.isConnected) launcher.focus();
+      if (!this._isOpen && this.isConnected !== false) launcher.focus();
       this._focusTimer = null;
     }, 0);
   }
@@ -434,7 +434,7 @@ export class HelpBotAssistantElement extends HTMLElement {
 
     if (open) {
       if (launcher) {
-        launcher.classList.add("is-hidden");
+        launcher.classList.toggle("is-hidden", true);
         launcher.setAttribute("aria-expanded", "true");
         launcher.setAttribute("aria-hidden", "true");
         launcher.setAttribute("inert", "");
@@ -457,13 +457,13 @@ export class HelpBotAssistantElement extends HTMLElement {
       const input = this.shadowRoot.querySelector('[data-role="input"]');
       if (input) {
         this._focusTimer = setTimeout(() => {
-          if (this._isOpen && this.isConnected) input.focus();
+          if (this._isOpen && this.isConnected !== false) input.focus();
           this._focusTimer = null;
         }, 120);
       }
     } else {
       if (launcher) {
-        launcher.classList.add("is-hidden");
+        launcher.classList.toggle("is-hidden", true);
         launcher.setAttribute("aria-expanded", "false");
         launcher.setAttribute("aria-hidden", "true");
         launcher.setAttribute("inert", "");
@@ -477,7 +477,7 @@ export class HelpBotAssistantElement extends HTMLElement {
             panel.removeEventListener("animationend", panel._hbCloseAnimationHandler);
           }
           panel._hbCloseAnimationHandler = (event) => {
-            if (event.animationName !== "hb-panel-out" || this._isOpen || !this.isConnected) return;
+            if (event.animationName !== "hb-panel-out" || this._isOpen || this.isConnected === false) return;
 
             if (this._closeTimer) clearTimeout(this._closeTimer);
             if (this._revealTimer) clearTimeout(this._revealTimer);
@@ -493,7 +493,7 @@ export class HelpBotAssistantElement extends HTMLElement {
           panel.addEventListener("animationend", panel._hbCloseAnimationHandler);
 
           this._revealTimer = setTimeout(() => {
-            if (this._isOpen || !this.isConnected) return;
+            if (this._isOpen || this.isConnected === false) return;
             if (this._closeTimer) clearTimeout(this._closeTimer);
             this._closeTimer = null;
             panel.hidden = true;

@@ -179,8 +179,10 @@ export class HelpBotAssistantElement extends HTMLElement {
     if (this._debounceTimer) clearTimeout(this._debounceTimer);
     if (this._closeTimer) clearTimeout(this._closeTimer);
     if (this._focusTimer) clearTimeout(this._focusTimer);
+    if (this._revealTimer) clearTimeout(this._revealTimer);
     this._closeTimer = null;
     this._focusTimer = null;
+    this._revealTimer = null;
   }
 
   async configure(config, contextProvider) {

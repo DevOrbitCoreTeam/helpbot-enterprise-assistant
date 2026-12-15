@@ -1,52 +1,251 @@
 name: Assign Serial PR ID
 
+run-name: "PR Tracker | PR #${{ github.event.pull_request.number || inputs.pr_number }}"
+
 on:
   pull_request:
     types: [opened, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to assign a serial PR ID"
+        required: true
+        type: number
 
-# The workflow only edits PR metadata. It does not check out or run PR code.
 permissions:
+  contents: write
   pull-requests: write
+
+concurrency:
+  group: assign-pr-counter
+  cancel-in-progress: false
 
 jobs:
   assign-pr-id:
-    name: Assign HelpBot PR ID
+    name: "01 | Allocate & Apply PR ID"
     runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+
     steps:
-      - name: Add a unique serial ID to the pull request
-        uses: actions/github-script@v9
+      - name: Checkout Master Branch
+        uses: actions/checkout@v5
         with:
-          script: |
-            const pr = context.payload.pull_request;
-            const { owner, repo } = context.repo;
+          ref: master
+          fetch-depth: 1
+          persist-credentials: true
 
-            // GitHub assigns each PR a unique, increasing repository number.
-            // Offset it by 1000: PR #1 becomes PR1001, PR #2 becomes PR1002, etc.
-            // This avoids maintaining a separate counter and prevents collisions.
-            const serial = 1000 + pr.number;
-            const trackingId = `PR${serial}`;
+      - name: Allocate or Reuse Serial PR ID
+        id: allocate
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PRIMARY_BRANCH: master
+          FALLBACK_BRANCH: automation/counters
+          STATE_DIR: .github/automation-state
+          INITIAL_COUNTER: "1064"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
 
-            // Make the operation idempotent if the PR is reopened.
-            const cleanTitle = pr.title.replace(/^\[(?:HBS-PR-\d+|PR\d+)\]\s*/, '').trim();
-            const newTitle = `[${trackingId}] ${cleanTitle || 'Pull request'}`;
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || {
+            echo "::error::Invalid pull request number: $PR_NUMBER"
+            exit 1
+          }
 
-            // Replace any existing tracking block instead of duplicating it.
-            const startMarker = '<!-- PR-ID:START -->';
-            const endMarker = '<!-- PR-ID:END -->';
-            const existingBody = pr.body || '';
-            const blockPattern = /<!-- PR-ID:START -->[\s\S]*?<!-- PR-ID:END -->\s*/g;
-            const cleanBody = existingBody.replace(blockPattern, '').trim();
-            const trackingBlock = `${startMarker}\n**PR Tracking ID:** \`${trackingId}\`\n${endMarker}`;
-            const newBody = cleanBody
-              ? `${trackingBlock}\n\n${cleanBody}`
-              : trackingBlock;
+          write_output() {
+            local key="$1"
+            local val
+            val="$(printf '%s' "$2" | tr '\r\n' '  ')"
+            echo "${key}=${val}" >> "$GITHUB_OUTPUT"
+          }
 
-            await github.rest.pulls.update({
-              owner,
-              repo,
-              pull_number: pr.number,
-              title: newTitle,
-              body: newBody,
-            });
+          echo "::group::Inspecting Pull Request #${PR_NUMBER}"
+          PR_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")"
+          CURRENT_TITLE="$(printf '%s' "$PR_JSON" | jq -r '.title')"
+          CURRENT_BODY="$(printf '%s' "$PR_JSON" | jq -r '.body // ""')"
+          PR_URL="$(printf '%s' "$PR_JSON" | jq -r '.html_url')"
+          HEAD_BRANCH="$(printf '%s' "$PR_JSON" | jq -r '.head.ref')"
+          BASE_BRANCH="$(printf '%s' "$PR_JSON" | jq -r '.base.ref')"
+          echo "Title: $CURRENT_TITLE"
+          echo "Route: $HEAD_BRANCH -> $BASE_BRANCH"
+          echo "::endgroup::"
 
-            core.info(`Assigned ${trackingId} to PR #${pr.number}`);
+          STATE_BRANCH="$PRIMARY_BRANCH"
+          PR_ID=""
+          MODE="ALLOCATED"
+
+          if [[ "$CURRENT_TITLE" =~ ^\[(PR[0-9]+)\] ]]; then
+            PR_ID="${BASH_REMATCH[1]}"
+            MODE="ALREADY_TAGGED"
+            echo "Pull request #${PR_NUMBER} already tagged with ${PR_ID}."
+          else
+            COUNTER_FILE="${STATE_DIR}/pr-counter.txt"
+            ASSIGNMENT_FILE="${STATE_DIR}/assignments/pr-${PR_NUMBER}.txt"
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            echo "::group::Allocating Serial PR ID (Primary: ${PRIMARY_BRANCH})"
+            for attempt in $(seq 1 10); do
+              echo "Attempt ${attempt}/10 on branch ${STATE_BRANCH}"
+
+              if git ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
+                git fetch --no-tags origin "refs/heads/${STATE_BRANCH}:refs/remotes/origin/${STATE_BRANCH}"
+                git checkout -B "$STATE_BRANCH" "refs/remotes/origin/${STATE_BRANCH}"
+                git reset --hard "refs/remotes/origin/${STATE_BRANCH}"
+              else
+                git checkout --detach HEAD >/dev/null 2>&1 || true
+                git branch -D "$STATE_BRANCH" >/dev/null 2>&1 || true
+                git checkout --orphan "$STATE_BRANCH"
+                git rm -rf --ignore-unmatch . >/dev/null 2>&1 || true
+                git clean -fdx
+              fi
+
+              if [[ -s "$ASSIGNMENT_FILE" ]]; then
+                PR_ID="$(tr -d '[:space:]' < "$ASSIGNMENT_FILE")"
+                if [[ "$PR_ID" =~ ^PR[0-9]+$ ]]; then
+                  MODE="REUSED"
+                  echo "Reusing existing assignment: $PR_ID"
+                  break
+                fi
+              fi
+
+              LAST_NUMBER="$((10#$INITIAL_COUNTER))"
+
+              if [[ -s "$COUNTER_FILE" ]]; then
+                RAW_COUNTER="$(tr -d '[:space:]' < "$COUNTER_FILE")"
+                if [[ "$RAW_COUNTER" =~ ^[0-9]+$ ]] && (( 10#$RAW_COUNTER > LAST_NUMBER )); then
+                  LAST_NUMBER="$((10#$RAW_COUNTER))"
+                fi
+              fi
+
+              if [[ "$STATE_BRANCH" == "$PRIMARY_BRANCH" ]] && git ls-remote --exit-code --heads origin "$FALLBACK_BRANCH" >/dev/null 2>&1; then
+                git fetch --no-tags origin "refs/heads/${FALLBACK_BRANCH}:refs/remotes/origin/${FALLBACK_BRANCH}" >/dev/null 2>&1 || true
+                FB_ASSIGN="$(git show "refs/remotes/origin/${FALLBACK_BRANCH}:${ASSIGNMENT_FILE}" 2>/dev/null | tr -d '[:space:]' || true)"
+                if [[ "$FB_ASSIGN" =~ ^PR[0-9]+$ ]]; then
+                  PR_ID="$FB_ASSIGN"
+                  MODE="REUSED"
+                  STATE_BRANCH="$FALLBACK_BRANCH"
+                  echo "Reusing existing assignment from ${FALLBACK_BRANCH}: $PR_ID"
+                  break
+                fi
+                FB_COUNTER="$(git show "refs/remotes/origin/${FALLBACK_BRANCH}:${COUNTER_FILE}" 2>/dev/null | tr -d '[:space:]' || true)"
+                if [[ "$FB_COUNTER" =~ ^[0-9]+$ ]] && (( 10#$FB_COUNTER > LAST_NUMBER )); then
+                  LAST_NUMBER="$((10#$FB_COUNTER))"
+                fi
+              fi
+
+              NEXT_NUMBER=$((LAST_NUMBER + 1))
+              PR_ID="PR${NEXT_NUMBER}"
+
+              mkdir -p "${STATE_DIR}/assignments"
+              printf '%s\n' "$NEXT_NUMBER" > "$COUNTER_FILE"
+              printf '%s\n' "$PR_ID" > "$ASSIGNMENT_FILE"
+
+              git add -f "$COUNTER_FILE" "$ASSIGNMENT_FILE"
+              git commit -m "[skip ci] chore: allocate ${PR_ID} to PR #${PR_NUMBER}"
+
+              set +e
+              PUSH_OUT="$(git push --atomic origin "HEAD:refs/heads/${STATE_BRANCH}" 2>&1)"
+              PUSH_RC=$?
+              set -e
+
+              if [[ "$PUSH_RC" -eq 0 ]]; then
+                MODE="ALLOCATED"
+                echo "Allocated ${PR_ID} successfully on ${STATE_BRANCH}."
+                break
+              fi
+
+              echo "$PUSH_OUT"
+              PR_ID=""
+
+              if [[ "$STATE_BRANCH" == "$PRIMARY_BRANCH" ]] && echo "$PUSH_OUT" | grep -qiE "protected branch|GH006|GH013|repository rule|not allowed to push|permission|403"; then
+                echo "::notice::Branch '${PRIMARY_BRANCH}' blocks direct bot pushes. Automatically switching counter state to '${FALLBACK_BRANCH}'."
+                STATE_BRANCH="$FALLBACK_BRANCH"
+                continue
+              fi
+
+              echo "Push contention detected. Retrying..."
+              sleep "$attempt"
+            done
+            echo "::endgroup::"
+
+            if [[ -z "$PR_ID" ]]; then
+              echo "::error::Failed to allocate PR ID after 10 attempts."
+              exit 1
+            fi
+          fi
+
+          PAYLOAD_JSON="$(
+            PR_ID="$PR_ID" \
+            CURRENT_TITLE="$CURRENT_TITLE" \
+            CURRENT_BODY="$CURRENT_BODY" \
+            node -e '
+              const id = process.env.PR_ID;
+              const currentTitle = process.env.CURRENT_TITLE || "";
+              const currentBody = process.env.CURRENT_BODY || "";
+
+              const cleanTitle = currentTitle.replace(/^\[(?:HBS-PR-\d+|PR\d+)\]\s*/, "").trim();
+              const newTitle = `[${id}] ${cleanTitle || "Pull request"}`;
+
+              const startMarker = "<!-- PR-ID:START -->";
+              const endMarker = "<!-- PR-ID:END -->";
+              const blockPattern = /<!-- PR-ID:START -->[\s\S]*?<!-- PR-ID:END -->\s*/g;
+              const cleanBody = currentBody.replace(blockPattern, "").trim();
+              const trackingBlock = `${startMarker}\n**PR Tracking ID:** \`${id}\`\n${endMarker}`;
+              const newBody = cleanBody ? `${trackingBlock}\n\n${cleanBody}` : trackingBlock;
+
+              const changed = newTitle !== currentTitle || newBody !== currentBody;
+              process.stdout.write(JSON.stringify({ changed, title: newTitle, body: newBody }));
+            '
+          )"
+
+          NEEDS_UPDATE="$(printf '%s' "$PAYLOAD_JSON" | jq -r '.changed')"
+          NEW_TITLE="$(printf '%s' "$PAYLOAD_JSON" | jq -r '.title')"
+
+          if [[ "$NEEDS_UPDATE" == "true" ]]; then
+            printf '%s' "$PAYLOAD_JSON" \
+              | jq '{title: .title, body: .body}' \
+              | gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --input - >/dev/null
+            echo "Updated PR #${PR_NUMBER} with ${PR_ID}."
+          else
+            echo "PR #${PR_NUMBER} title and tracking block are already up to date."
+          fi
+
+          write_output "pr_id" "$PR_ID"
+          write_output "mode" "$MODE"
+          write_output "state_branch" "$STATE_BRANCH"
+          write_output "old_title" "$CURRENT_TITLE"
+          write_output "new_title" "$NEW_TITLE"
+          write_output "pr_url" "$PR_URL"
+          write_output "route" "${HEAD_BRANCH} -> ${BASE_BRANCH}"
+
+      - name: Write Visual Summary
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PR_ID: ${{ steps.allocate.outputs.pr_id }}
+          MODE: ${{ steps.allocate.outputs.mode }}
+          STATE_BRANCH: ${{ steps.allocate.outputs.state_branch }}
+          OLD_TITLE: ${{ steps.allocate.outputs.old_title }}
+          NEW_TITLE: ${{ steps.allocate.outputs.new_title }}
+          PR_URL: ${{ steps.allocate.outputs.pr_url }}
+          ROUTE: ${{ steps.allocate.outputs.route }}
+        run: |
+          MODE_BADGE="${MODE:-DONE}"
+          MODE_BADGE="${MODE_BADGE//_/ }"
+          MODE_BADGE="${MODE_BADGE// /%20}"
+          {
+            echo "# Serial PR ID Assignment Report"
+            echo ""
+            echo "![PR ID](https://img.shields.io/badge/PR%20ID-${PR_ID:-UNKNOWN}-1f883d?style=for-the-badge) ![MODE](https://img.shields.io/badge/ACTION-${MODE_BADGE}-0969da?style=for-the-badge)"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Pull Request | [#${PR_NUMBER}](${PR_URL}) |"
+            echo "| Tracking ID | \`${PR_ID}\` |"
+            echo "| Action Mode | \`${MODE}\` |"
+            echo "| Branch Route | \`${ROUTE}\` |"
+            echo "| Counter State Branch | \`${STATE_BRANCH:-master}\` |"
+            echo "| Previous Title | ${OLD_TITLE} |"
+            echo "| Updated Title | ${NEW_TITLE} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1913,7 +1913,7 @@ form + .notice-box {
   }
 
   .confirm-dialog-actions {
-    flex-direction: column-reverse;
+    flex-direction: column;
   }
 
   .confirm-dialog-actions .btn {

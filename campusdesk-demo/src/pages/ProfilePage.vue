@@ -39,7 +39,7 @@
               type="button"
               class="btn btn-sm btn-primary"
               :disabled="submitting"
-              @click="submitToOffice"
+              @click="submitDialogOpen = true"
             >
               {{ submitting ? "Submitting..." : "Submit to Office" }}
             </button>
@@ -109,11 +109,24 @@
         </div>
       </section>
     </template>
+
+    <ConfirmDialog
+      :open="submitDialogOpen"
+      title="Submit profile to the HOD office?"
+      description="Your profile will be locked while it is under review."
+      confirm-label="Submit"
+      loading-text="Submitting..."
+      :busy="submitting"
+      :error-message="dialogError"
+      @confirm="submitToOffice"
+      @cancel="closeSubmitDialog"
+    />
   </div>
 </template>
 
 <script setup>
 import { onMounted, ref } from "vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import { apiRequest } from "../services/api.js";
 import { authStore } from "../services/authStore.js";
 
@@ -122,6 +135,8 @@ const loading = ref(true);
 const submitting = ref(false);
 const error = ref("");
 const successMsg = ref("");
+const submitDialogOpen = ref(false);
+const dialogError = ref("");
 
 function statusClass(st) {
   if (st === "Approved") return "erp-badge-success";
@@ -143,19 +158,29 @@ async function loadProfile() {
 }
 
 async function submitToOffice() {
-  if (!window.confirm("Submit your profile to the HOD office? It will be locked until reviewed.")) return;
+  if (submitting.value) return;
   submitting.value = true;
+  dialogError.value = "";
   error.value = "";
   successMsg.value = "";
   try {
     profile.value = await apiRequest("/api/profiles/me/submit", { method: "POST" });
     successMsg.value = "Profile submitted to the HOD office and locked for verification.";
+    submitDialogOpen.value = false;
     await authStore.refreshNotifications();
   } catch (err) {
-    error.value = err.message || "Unable to submit profile.";
+    const message = err.message || "Unable to submit profile.";
+    error.value = message;
+    dialogError.value = message;
   } finally {
     submitting.value = false;
   }
+}
+
+function closeSubmitDialog() {
+  if (submitting.value) return;
+  submitDialogOpen.value = false;
+  dialogError.value = "";
 }
 
 onMounted(loadProfile);

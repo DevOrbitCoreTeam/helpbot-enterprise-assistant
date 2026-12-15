@@ -73,7 +73,7 @@
                   <template v-else>
                     <router-link class="btn btn-sm btn-primary" :to="`/exams/${e.id}/evaluate`">Evaluate</router-link>
                     <router-link class="btn btn-sm" :to="`/exams/${e.id}/edit`">Edit</router-link>
-                    <button type="button" class="btn btn-sm btn-subtle-danger" @click="deleteExam(e)">Delete</button>
+                    <button type="button" class="btn btn-sm btn-subtle-danger" @click="openDeleteDialog(e)">Delete</button>
                   </template>
                 </div>
               </td>
@@ -82,11 +82,24 @@
         </table>
       </div>
     </section>
+
+    <ConfirmDialog
+      :open="Boolean(selectedExam)"
+      title="Delete examination?"
+      :description="selectedExam ? `Delete examination ${selectedExam.title}?` : ''"
+      confirm-label="Delete"
+      :busy="dialogBusy"
+      :error-message="dialogError"
+      danger
+      @confirm="deleteExam"
+      @cancel="closeDeleteDialog"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import { apiRequest } from "../services/api.js";
 import { authStore } from "../services/authStore.js";
 
@@ -97,6 +110,9 @@ const exams = ref([]);
 const loading = ref(true);
 const error = ref("");
 const successMsg = ref("");
+const selectedExam = ref(null);
+const dialogBusy = ref(false);
+const dialogError = ref("");
 
 async function loadExams() {
   loading.value = true;
@@ -110,16 +126,36 @@ async function loadExams() {
   }
 }
 
-async function deleteExam(exam) {
-  if (!window.confirm(`Delete examination "${exam.title}"?`)) return;
+function openDeleteDialog(exam) {
+  if (dialogBusy.value) return;
+  selectedExam.value = exam;
+  dialogError.value = "";
+}
+
+function closeDeleteDialog() {
+  if (dialogBusy.value) return;
+  selectedExam.value = null;
+  dialogError.value = "";
+}
+
+async function deleteExam() {
+  const exam = selectedExam.value;
+  if (!exam || dialogBusy.value) return;
+  dialogBusy.value = true;
+  dialogError.value = "";
   error.value = "";
   successMsg.value = "";
   try {
     await apiRequest(`/api/exams/${exam.id}`, { method: "DELETE" });
     successMsg.value = `Deleted "${exam.title}".`;
+    selectedExam.value = null;
     await loadExams();
   } catch (err) {
-    error.value = err.message || "Could not delete examination.";
+    const message = err.message || "Could not delete examination.";
+    error.value = message;
+    dialogError.value = message;
+  } finally {
+    dialogBusy.value = false;
   }
 }
 

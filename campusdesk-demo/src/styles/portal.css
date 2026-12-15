@@ -1811,6 +1811,117 @@ form + .notice-box {
 }
 
 /* ==========================================================================
+   Shared Confirmation Dialog
+   ========================================================================== */
+
+.confirm-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--erp-space-5);
+  background-color: var(--erp-backdrop);
+  backdrop-filter: blur(3px);
+  animation: erp-fade-in 150ms var(--erp-ease);
+}
+
+.confirm-dialog {
+  width: min(100%, 480px);
+  max-height: min(90vh, 640px);
+  overflow-y: auto;
+  background-color: var(--erp-surface);
+  border: 1px solid var(--erp-border);
+  border-top: 3px solid var(--erp-brand-orange);
+  border-radius: var(--erp-radius-xl);
+  box-shadow: var(--erp-shadow-lg);
+  animation: erp-panel-reveal 180ms var(--erp-ease);
+}
+
+.confirm-dialog:focus {
+  outline: none;
+}
+
+.confirm-dialog-header {
+  padding: var(--erp-space-4) var(--erp-space-5);
+  background-color: var(--erp-surface-subtle);
+  border-bottom: 1px solid var(--erp-border);
+}
+
+.confirm-dialog-title {
+  margin: 0;
+  color: var(--erp-text-primary);
+  font-size: var(--erp-text-lg);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.confirm-dialog-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--erp-space-3);
+  padding: var(--erp-space-5);
+}
+
+.confirm-dialog-description {
+  margin: 0;
+  color: var(--erp-text-secondary);
+  line-height: 1.55;
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--erp-space-3);
+  padding: 0 var(--erp-space-5) var(--erp-space-5);
+}
+
+.confirm-dialog-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--erp-space-2);
+  color: var(--erp-text-secondary);
+  font-size: var(--erp-text-sm);
+}
+
+.confirm-dialog-error,
+.confirm-dialog-validation {
+  margin: 0;
+  color: var(--erp-crimson);
+  font-size: var(--erp-text-sm);
+}
+
+.confirm-dialog .erp-input {
+  width: 100%;
+}
+
+.confirm-dialog :focus-visible {
+  outline: none;
+  box-shadow: var(--erp-shadow-focus);
+}
+
+@media (max-width: 480px) {
+  .confirm-dialog-backdrop {
+    align-items: flex-end;
+    padding: var(--erp-space-2);
+  }
+
+  .confirm-dialog {
+    width: 100%;
+    max-height: calc(100dvh - var(--erp-space-4));
+  }
+
+  .confirm-dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .confirm-dialog-actions .btn {
+    width: 100%;
+  }
+}
+
+/* ==========================================================================
    Subtle Route & Micro Animations
    ========================================================================== */
 

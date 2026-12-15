@@ -79,7 +79,7 @@
                     v-if="canManage"
                     type="button"
                     class="btn btn-sm btn-subtle-danger"
-                    @click="deleteCourse(c)"
+                    @click="openDeleteDialog(c)"
                   >
                     Delete
                   </button>
@@ -90,11 +90,24 @@
         </table>
       </div>
     </section>
+
+    <ConfirmDialog
+      :open="Boolean(selectedCourse)"
+      title="Delete course?"
+      :description="selectedCourse ? `Delete course ${selectedCourse.code} — ${selectedCourse.name}?` : ''"
+      confirm-label="Delete"
+      :busy="dialogBusy"
+      :error-message="dialogError"
+      danger
+      @confirm="deleteCourse"
+      @cancel="closeDeleteDialog"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import { apiRequest } from "../services/api.js";
 import { authStore } from "../services/authStore.js";
 
@@ -105,6 +118,9 @@ const courses = ref([]);
 const loading = ref(true);
 const error = ref("");
 const successMsg = ref("");
+const selectedCourse = ref(null);
+const dialogBusy = ref(false);
+const dialogError = ref("");
 
 async function loadCourses() {
   loading.value = true;
@@ -130,16 +146,36 @@ async function registerCourse(course) {
   }
 }
 
-async function deleteCourse(course) {
-  if (!window.confirm(`Delete course "${course.code} — ${course.name}"?`)) return;
+function openDeleteDialog(course) {
+  if (dialogBusy.value) return;
+  selectedCourse.value = course;
+  dialogError.value = "";
+}
+
+function closeDeleteDialog() {
+  if (dialogBusy.value) return;
+  selectedCourse.value = null;
+  dialogError.value = "";
+}
+
+async function deleteCourse() {
+  const course = selectedCourse.value;
+  if (!course || dialogBusy.value) return;
+  dialogBusy.value = true;
+  dialogError.value = "";
   error.value = "";
   successMsg.value = "";
   try {
     await apiRequest(`/api/courses/${course.id}`, { method: "DELETE" });
     successMsg.value = `Deleted course ${course.code}.`;
+    selectedCourse.value = null;
     await loadCourses();
   } catch (err) {
-    error.value = err.message || "Could not delete course.";
+    const message = err.message || "Could not delete course.";
+    error.value = message;
+    dialogError.value = message;
+  } finally {
+    dialogBusy.value = false;
   }
 }
 

@@ -1,8 +1,16 @@
+
 name: Automatically Assign PBI Number
 
 on:
   issues:
     types: [opened]
+
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: GitHub issue number to assign a PBI number
+        required: true
+        type: number
 
 permissions:
   contents: write
@@ -11,88 +19,122 @@ permissions:
 jobs:
   assign-pbi:
     runs-on: ubuntu-latest
-    if: ${{ !github.event.issue.pull_request }}
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.issue.pull_request }}
 
     steps:
-      - name: Checkout counter branch
+      # Workflow is stored on master, but counter data is on release-candidate.
+      - name: Checkout release-candidate branch
         uses: actions/checkout@v4
         with:
-          ref: automation/pbi-counter
+          ref: release-candidate
+          fetch-depth: 0
+          persist-credentials: true
 
       - name: Allocate or reuse the issue's PBI number
         env:
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          COUNTER_BRANCH: automation/pbi-counter
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          COUNTER_BRANCH: release-candidate
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -Eeuo pipefail
-          [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]] || { echo "Invalid issue number"; exit 1; }
+
+          [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]] || {
+            echo "Invalid issue number: $ISSUE_NUMBER"
+            exit 1
+          }
 
           COUNTER_FILE="pbi-counter.txt"
           ASSIGNMENT_FILE="assignments/issue-${ISSUE_NUMBER}.txt"
+          INITIAL_COUNTER=1009
           PBI_ID=""
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # The assignment and counter are committed together before the issue title is changed.
           for attempt in $(seq 1 10); do
+
+            echo "Allocation attempt $attempt/10"
+
             git fetch --no-tags origin \
               "refs/heads/${COUNTER_BRANCH}:refs/remotes/origin/${COUNTER_BRANCH}"
+
             git reset --hard "refs/remotes/origin/${COUNTER_BRANCH}"
 
+            # Reuse existing assignment if available.
             if [[ -s "$ASSIGNMENT_FILE" ]]; then
+
               PBI_ID="$(tr -d '[:space:]' < "$ASSIGNMENT_FILE")"
+
               [[ "$PBI_ID" =~ ^PBI[0-9]+$ ]] || {
                 echo "Invalid assignment in $ASSIGNMENT_FILE: $PBI_ID"
                 exit 1
               }
+
+              echo "Existing assignment found: $PBI_ID"
               break
             fi
 
-            [[ -s "$COUNTER_FILE" ]] || {
-              echo "Missing $COUNTER_FILE; initialize it to 1000 on $COUNTER_BRANCH."
-              exit 1
-            }
+            # Initialize the counter if it does not exist.
+            if [[ ! -s "$COUNTER_FILE" ]]; then
+              echo "Initializing PBI counter to $INITIAL_COUNTER"
+              printf '%s\n' "$INITIAL_COUNTER" > "$COUNTER_FILE"
+            fi
+
             LAST_NUMBER="$(tr -d '[:space:]' < "$COUNTER_FILE")"
+
             [[ "$LAST_NUMBER" =~ ^[0-9]+$ ]] || {
-              echo "Invalid counter value in $COUNTER_FILE: $LAST_NUMBER"
+              echo "Invalid counter value: $LAST_NUMBER"
               exit 1
             }
 
             NEXT_NUMBER=$((LAST_NUMBER + 1))
             PBI_ID="$(printf 'PBI%04d' "$NEXT_NUMBER")"
+
+            echo "Allocating $PBI_ID to issue #$ISSUE_NUMBER"
+
             mkdir -p assignments
+
             printf '%s\n' "$NEXT_NUMBER" > "$COUNTER_FILE"
             printf '%s\n' "$PBI_ID" > "$ASSIGNMENT_FILE"
+
             git add "$COUNTER_FILE" "$ASSIGNMENT_FILE"
+
             git commit -m "chore: allocate $PBI_ID to issue #$ISSUE_NUMBER"
 
-            # Atomic push prevents competing runs from advancing the branch from the same commit.
+            # Push atomically to avoid duplicate allocations.
             if git push --atomic origin "HEAD:refs/heads/${COUNTER_BRANCH}"; then
+              echo "Successfully allocated $PBI_ID"
               break
             fi
 
             PBI_ID=""
-            echo "Counter push failed on attempt $attempt/10; re-fetching before retry."
+
+            echo "Push failed. Fetching latest counter before retry."
             sleep "$attempt"
           done
 
-          if [ -z "$PBI_ID" ]; then
-            echo "Failed to allocate a PBI number after 10 attempts."
+          if [[ -z "$PBI_ID" ]]; then
+            echo "Failed to allocate PBI number after 10 attempts."
             exit 1
           fi
 
-          # Read the current title so reruns do not duplicate the prefix or overwrite edits.
+          # Get the current issue title.
           CURRENT_TITLE="$(gh issue view "$ISSUE_NUMBER" --json title --jq '.title')"
+
+          # Avoid duplicate PBI prefixes.
           if [[ "$CURRENT_TITLE" == "[$PBI_ID]"* ]]; then
             echo "Issue #$ISSUE_NUMBER already has $PBI_ID."
             exit 0
           fi
+
+          # Do not overwrite another PBI number.
           if [[ "$CURRENT_TITLE" =~ ^\[PBI[0-9]+\] ]]; then
-            echo "Issue title already has a different PBI number; refusing to overwrite it."
+            echo "Issue already has a different PBI number."
             exit 1
           fi
 
-          gh issue edit "$ISSUE_NUMBER" --title "[$PBI_ID] $CURRENT_TITLE"
-          echo "Assigned $PBI_ID to issue #$ISSUE_NUMBER"
+          # Update issue title.
+          gh issue edit "$ISSUE_NUMBER" \
+            --title "[$PBI_ID] $CURRENT_TITLE"
+
+          echo "Successfully assigned $PBI_ID to issue #$ISSUE_NUMBER"

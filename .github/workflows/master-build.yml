@@ -1,0 +1,376 @@
+name: Master Production Build
+
+run-name: "Master Build | ${{ github.event_name == 'pull_request' && format('PR #{0} ({1})', github.event.pull_request.number, github.event.pull_request.head.ref) || format('{0} @ {1}', github.event_name, github.actor) }}"
+
+on:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - '.github/automation-state/**'
+  pull_request:
+    branches:
+      - master
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: master-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # --------------------------------------------------
+  # 00. PIPELINE PREFLIGHT
+  # --------------------------------------------------
+  preflight:
+    name: "00 | Preflight & Workspace Scan"
+    runs-on: ubuntu-latest
+    outputs:
+      has_campusdesk_backend: ${{ steps.scan.outputs.has_campusdesk_backend }}
+      has_helpbot_backend: ${{ steps.scan.outputs.has_helpbot_backend }}
+      has_campusdesk_frontend: ${{ steps.scan.outputs.has_campusdesk_frontend }}
+      short_sha: ${{ steps.scan.outputs.short_sha }}
+      commit_sha: ${{ steps.scan.outputs.commit_sha }}
+
+    steps:
+      - name: Checkout Master
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'master' || '' }}
+
+      - name: Scan Application Modules
+        id: scan
+        run: |
+          set -Eeuo pipefail
+          COMMIT_SHA="$(git rev-parse HEAD)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+
+          HAS_CB="false"
+          HAS_HB="false"
+          HAS_CF="false"
+
+          [[ -d "campusdesk-demo/backend" ]] && HAS_CB="true"
+          [[ -d "helpbot-service" ]] && HAS_HB="true"
+          [[ -f "campusdesk-demo/package.json" ]] && HAS_CF="true"
+
+          {
+            echo "commit_sha=$COMMIT_SHA"
+            echo "short_sha=$SHORT_SHA"
+            echo "has_campusdesk_backend=$HAS_CB"
+            echo "has_helpbot_backend=$HAS_HB"
+            echo "has_campusdesk_frontend=$HAS_CF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Target Branch: master"
+          echo "Resolved Commit: $SHORT_SHA ($COMMIT_SHA)"
+          echo "Modules -> CampusDesk Backend: $HAS_CB | HelpBot Backend: $HAS_HB | CampusDesk Frontend: $HAS_CF"
+
+  # --------------------------------------------------
+  # 01. CAMPUSDESK BACKEND
+  # --------------------------------------------------
+  backend-campusdesk:
+    name: "01 | CampusDesk Backend (Python)"
+    needs: preflight
+    if: needs.preflight.outputs.has_campusdesk_backend == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Master
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'master' || '' }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Validate Python Sources
+        run: |
+          set -Eeuo pipefail
+          echo "::group::Compiling CampusDesk Backend Python Modules"
+          cd campusdesk-demo/backend
+          TARGETS=()
+          [[ -d "app" ]] && TARGETS+=("app")
+          [[ -d "scripts" ]] && TARGETS+=("scripts")
+          if [[ "${#TARGETS[@]}" -eq 0 ]]; then
+            TARGETS=(".")
+          fi
+          echo "Validating targets: ${TARGETS[*]}"
+          python -m compileall -q "${TARGETS[@]}"
+          echo "::endgroup::"
+          echo "CampusDesk backend syntax validation passed."
+
+  # --------------------------------------------------
+  # 02. HELPBOT BACKEND
+  # --------------------------------------------------
+  backend-helpbot:
+    name: "02 | HelpBot Backend (Python + Pytest)"
+    needs: preflight
+    if: needs.preflight.outputs.has_helpbot_backend == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Master
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'master' || '' }}
+
+      - name: Set up Python 3.11 (With Pip Cache)
+        if: hashFiles('helpbot-service/requirements.txt') != ''
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: helpbot-service/requirements.txt
+
+      - name: Set up Python 3.11 (No Requirements File)
+        if: hashFiles('helpbot-service/requirements.txt') == ''
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: |
+          set -Eeuo pipefail
+          echo "::group::Creating HelpBot Virtual Environment"
+          cd helpbot-service
+          python -m venv "$RUNNER_TEMP/helpbot-venv"
+          VENV_PY="$RUNNER_TEMP/helpbot-venv/bin/python"
+          "$VENV_PY" -m pip install --upgrade pip
+          if [[ -f "requirements.txt" ]]; then
+            "$VENV_PY" -m pip install -r requirements.txt
+          fi
+          if [[ -f "requirements-dev.txt" ]]; then
+            "$VENV_PY" -m pip install -r requirements-dev.txt
+          fi
+          if ! "$VENV_PY" -c "import pytest" >/dev/null 2>&1; then
+            "$VENV_PY" -m pip install pytest
+          fi
+          echo "::endgroup::"
+
+      - name: Run Backend Tests & Syntax Check
+        env:
+          PYTHONPATH: "."
+        run: |
+          set -Eeuo pipefail
+          cd helpbot-service
+          VENV_PY="$RUNNER_TEMP/helpbot-venv/bin/python"
+          echo "::group::Running HelpBot Test Suite"
+          set +e
+          "$VENV_PY" -m pytest -v
+          TEST_RC=$?
+          set -e
+          echo "::endgroup::"
+
+          if [[ "$TEST_RC" -eq 5 ]]; then
+            echo "::notice::No pytest test cases collected. Validating Python syntax via compileall."
+            "$VENV_PY" -m compileall -q .
+          elif [[ "$TEST_RC" -ne 0 ]]; then
+            exit "$TEST_RC"
+          fi
+          echo "HelpBot backend verification passed."
+
+  # --------------------------------------------------
+  # 03. CAMPUSDESK FRONTEND
+  # --------------------------------------------------
+  frontend-campusdesk:
+    name: "03 | CampusDesk Frontend (Node + Vite)"
+    needs: preflight
+    if: needs.preflight.outputs.has_campusdesk_frontend == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Master
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'master' || '' }}
+
+      - name: Set up Node.js 22 (With NPM Cache)
+        if: hashFiles('campusdesk-demo/package-lock.json') != ''
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: campusdesk-demo/package-lock.json
+
+      - name: Set up Node.js 22 (No Lockfile)
+        if: hashFiles('campusdesk-demo/package-lock.json') == ''
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Install Frontend Dependencies
+        run: |
+          set -Eeuo pipefail
+          echo "::group::Installing Frontend Packages"
+          cd campusdesk-demo
+          if [[ -f "package-lock.json" ]]; then
+            npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
+          echo "::endgroup::"
+
+      - name: Build Frontend Bundle
+        run: |
+          set -Eeuo pipefail
+          cd campusdesk-demo
+          HAS_BUILD="$(node -e "const p=require('./package.json'); console.log(Boolean(p.scripts && p.scripts.build))")"
+          if [[ "$HAS_BUILD" == "true" ]]; then
+            echo "::group::Running Frontend Build"
+            npm run build
+            echo "::endgroup::"
+          else
+            echo "::notice::No build script defined in campusdesk-demo/package.json."
+          fi
+
+      - name: Run Frontend Tests
+        env:
+          CI: "true"
+        run: |
+          set -Eeuo pipefail
+          cd campusdesk-demo
+          HAS_TEST="$(node -e "const p=require('./package.json'); const t=(p.scripts && p.scripts.test) || ''; console.log(Boolean(t && !t.includes('no test specified')))")"
+          if [[ "$HAS_TEST" == "true" ]]; then
+            echo "::group::Running Frontend Tests"
+            npm test
+            echo "::endgroup::"
+          else
+            echo "::notice::No executable test script defined in campusdesk-demo/package.json. Skipping."
+          fi
+
+  # --------------------------------------------------
+  # 04. BUILD GATE & VISUAL REPORT
+  # --------------------------------------------------
+  master-summary:
+    name: "04 | Master Production Build Gate"
+    if: always()
+    needs:
+      - preflight
+      - backend-campusdesk
+      - backend-helpbot
+      - frontend-campusdesk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Publish Visual Build Dashboard & Enforce Gate
+        env:
+          ENV_LABEL: "Master Production"
+          BRANCH_LABEL: "master"
+          BRANCH_BADGE: "master"
+          BRANCH_COLOR: "116329"
+          PREFLIGHT_RES: ${{ needs.preflight.result }}
+          CB_RES: ${{ needs.backend-campusdesk.result }}
+          HB_RES: ${{ needs.backend-helpbot.result }}
+          CF_RES: ${{ needs.frontend-campusdesk.result }}
+          SHORT_SHA: ${{ needs.preflight.outputs.short_sha }}
+          COMMIT_SHA: ${{ needs.preflight.outputs.commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          PR_TITLE: ${{ github.event.pull_request.title || '' }}
+          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref || 'master' }}
+          EVENT_NAME: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          COMMIT_URL: "${{ github.server_url }}/${{ github.repository }}/commit/${{ needs.preflight.outputs.commit_sha }}"
+        run: |
+          set -Eeuo pipefail
+
+          badge() {
+            case "$1" in
+              success)   echo "![PASS](https://img.shields.io/badge/PASS-1f883d?style=flat-square)" ;;
+              skipped)   echo "![SKIPPED](https://img.shields.io/badge/SKIPPED-6e7781?style=flat-square)" ;;
+              cancelled) echo "![CANCELLED](https://img.shields.io/badge/CANCELLED-9a6700?style=flat-square)" ;;
+              *)         echo "![FAIL](https://img.shields.io/badge/FAIL-cf222e?style=flat-square)" ;;
+            esac
+          }
+
+          mclass() {
+            case "$1" in
+              success) echo "pass" ;;
+              skipped) echo "skip" ;;
+              *)       echo "fail" ;;
+            esac
+          }
+
+          is_ok() {
+            [[ "$1" == "success" || "$1" == "skipped" ]]
+          }
+
+          EVENT_BADGE="${EVENT_NAME//_/ }"
+          EVENT_BADGE="${EVENT_BADGE//-/--}"
+          EVENT_BADGE="${EVENT_BADGE// /%20}"
+
+          if [[ "$PREFLIGHT_RES" == "success" ]] && is_ok "$CB_RES" && is_ok "$HB_RES" && is_ok "$CF_RES"; then
+            GATE_STATUS="PASSED"
+            GATE_COLOR="1f883d"
+            GATE_CLASS="pass"
+            EXIT_CODE=0
+          else
+            GATE_STATUS="FAILED"
+            GATE_COLOR="cf222e"
+            GATE_CLASS="fail"
+            EXIT_CODE=1
+          fi
+
+          {
+            echo "# ${ENV_LABEL} Build Report"
+            echo ""
+            echo "![BUILD](https://img.shields.io/badge/BUILD-${GATE_STATUS}-${GATE_COLOR}?style=for-the-badge) ![BRANCH](https://img.shields.io/badge/BRANCH-${BRANCH_BADGE}-${BRANCH_COLOR}?style=for-the-badge) ![TRIGGER](https://img.shields.io/badge/TRIGGER-${EVENT_BADGE}-6e7781?style=for-the-badge)"
+            echo ""
+            echo "## Pipeline Execution Flow"
+            echo ""
+            echo '```mermaid'
+            echo "flowchart LR"
+            echo '    P["00 Preflight"] --> CB["01 CampusDesk Backend"]'
+            echo '    P --> HB["02 HelpBot Backend"]'
+            echo '    P --> CF["03 CampusDesk Frontend"]'
+            echo '    CB --> G["04 Build Gate"]'
+            echo '    HB --> G'
+            echo '    CF --> G'
+            echo "    classDef pass fill:#1f883d,stroke:#116329,color:#ffffff;"
+            echo "    classDef fail fill:#cf222e,stroke:#82071e,color:#ffffff;"
+            echo "    classDef skip fill:#6e7781,stroke:#57606a,color:#ffffff;"
+            echo "    class P $(mclass "$PREFLIGHT_RES");"
+            echo "    class CB $(mclass "$CB_RES");"
+            echo "    class HB $(mclass "$HB_RES");"
+            echo "    class CF $(mclass "$CF_RES");"
+            echo "    class G ${GATE_CLASS};"
+            echo '```'
+            echo ""
+            echo "## Run Metadata"
+            echo ""
+            echo "| Property | Value |"
+            echo "|---|---|"
+            echo "| Target Branch | \`${BRANCH_LABEL}\` |"
+            echo "| Source Branch | \`${SOURCE_BRANCH}\` |"
+            if [[ -n "$PR_NUMBER" ]]; then
+              echo "| Pull Request | #${PR_NUMBER} - ${PR_TITLE} |"
+            fi
+            echo "| Commit | [\`${SHORT_SHA:-N/A}\`](${COMMIT_URL}) |"
+            echo "| Triggered By | \`${ACTOR}\` (\`${EVENT_NAME}\`) |"
+            echo "| Workflow Run | [View Full Logs](${RUN_URL}) |"
+            echo ""
+            echo "## Component Verification Matrix"
+            echo ""
+            echo "| Stage | Component | Runtime | Status |"
+            echo "|---|---|---|---|"
+            echo "| 00 | Workspace Preflight | Git / Runner | $(badge "$PREFLIGHT_RES") |"
+            echo "| 01 | CampusDesk Backend | Python 3.11 | $(badge "$CB_RES") |"
+            echo "| 02 | HelpBot Backend | Python 3.11 + Pytest | $(badge "$HB_RES") |"
+            echo "| 03 | CampusDesk Frontend | Node.js 22 + Vite | $(badge "$CF_RES") |"
+            echo ""
+            if [[ "$EXIT_CODE" -eq 0 ]]; then
+              echo "> [!TIP]"
+              echo "> All active ${ENV_LABEL} checks passed."
+            else
+              echo "> [!CAUTION]"
+              echo "> One or more ${ENV_LABEL} jobs failed or were cancelled. Inspect the failed stage logs above."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$EXIT_CODE"

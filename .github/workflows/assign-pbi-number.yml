@@ -1,14 +1,14 @@
+name: Assign PBI Number
 
-name: Automatically Assign PBI Number
+run-name: "PBI Tracker | Issue #${{ github.event.issue.number || inputs.issue_number }}"
 
 on:
   issues:
     types: [opened]
-
   workflow_dispatch:
     inputs:
       issue_number:
-        description: GitHub issue number to assign a PBI number
+        description: "GitHub issue number to assign a PBI number"
         required: true
         type: number
 
@@ -16,125 +16,218 @@ permissions:
   contents: write
   issues: write
 
+concurrency:
+  group: assign-pbi-counter
+  cancel-in-progress: false
+
 jobs:
   assign-pbi:
+    name: "01 | Allocate & Apply PBI ID"
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'workflow_dispatch' || !github.event.issue.pull_request }}
 
     steps:
-      # Workflow is stored on master, but counter data is on release-candidate.
-      - name: Checkout release-candidate branch
-        uses: actions/checkout@v4
+      - name: Checkout Master Branch
+        uses: actions/checkout@v5
         with:
-          ref: release-candidate
-          fetch-depth: 0
+          ref: master
+          fetch-depth: 1
           persist-credentials: true
 
-      - name: Allocate or reuse the issue's PBI number
+      - name: Allocate or Reuse PBI Number
+        id: allocate
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
-          COUNTER_BRANCH: release-candidate
+          PRIMARY_BRANCH: master
+          FALLBACK_BRANCH: automation/counters
+          STATE_DIR: .github/automation-state
+          INITIAL_COUNTER: "1009"
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -Eeuo pipefail
 
           [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]] || {
-            echo "Invalid issue number: $ISSUE_NUMBER"
+            echo "::error::Invalid issue number: $ISSUE_NUMBER"
             exit 1
           }
 
-          COUNTER_FILE="pbi-counter.txt"
-          ASSIGNMENT_FILE="assignments/issue-${ISSUE_NUMBER}.txt"
-          INITIAL_COUNTER=1009
+          write_output() {
+            local key="$1"
+            local val
+            val="$(printf '%s' "$2" | tr '\r\n' '  ')"
+            echo "${key}=${val}" >> "$GITHUB_OUTPUT"
+          }
+
+          echo "::group::Inspecting Issue #${ISSUE_NUMBER}"
+          ISSUE_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}")"
+          IS_PR="$(printf '%s' "$ISSUE_JSON" | jq -r 'has("pull_request")')"
+          CURRENT_TITLE="$(printf '%s' "$ISSUE_JSON" | jq -r '.title')"
+          ISSUE_URL="$(printf '%s' "$ISSUE_JSON" | jq -r '.html_url')"
+          echo "Title: $CURRENT_TITLE"
+          echo "Is Pull Request: $IS_PR"
+          echo "::endgroup::"
+
+          if [[ "$IS_PR" == "true" ]]; then
+            write_output "pbi_id" "N/A"
+            write_output "mode" "SKIPPED_PR"
+            write_output "state_branch" "$PRIMARY_BRANCH"
+            write_output "old_title" "$CURRENT_TITLE"
+            write_output "new_title" "$CURRENT_TITLE"
+            write_output "issue_url" "$ISSUE_URL"
+            echo "::notice::Item #${ISSUE_NUMBER} is a pull request. Skipping PBI assignment."
+            exit 0
+          fi
+
+          if [[ "$CURRENT_TITLE" =~ ^\[(PBI[0-9]+)\] ]]; then
+            EXISTING_PBI="${BASH_REMATCH[1]}"
+            write_output "pbi_id" "$EXISTING_PBI"
+            write_output "mode" "ALREADY_TAGGED"
+            write_output "state_branch" "$PRIMARY_BRANCH"
+            write_output "old_title" "$CURRENT_TITLE"
+            write_output "new_title" "$CURRENT_TITLE"
+            write_output "issue_url" "$ISSUE_URL"
+            echo "Issue #${ISSUE_NUMBER} already tagged with ${EXISTING_PBI}."
+            exit 0
+          fi
+
+          COUNTER_FILE="${STATE_DIR}/pbi-counter.txt"
+          ASSIGNMENT_FILE="${STATE_DIR}/assignments/issue-${ISSUE_NUMBER}.txt"
+          STATE_BRANCH="$PRIMARY_BRANCH"
           PBI_ID=""
+          MODE="ALLOCATED"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          echo "::group::Allocating Serial PBI ID (Primary: ${PRIMARY_BRANCH})"
           for attempt in $(seq 1 10); do
+            echo "Attempt ${attempt}/10 on branch ${STATE_BRANCH}"
 
-            echo "Allocation attempt $attempt/10"
+            if git ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
+              git fetch --no-tags origin "refs/heads/${STATE_BRANCH}:refs/remotes/origin/${STATE_BRANCH}"
+              git checkout -B "$STATE_BRANCH" "refs/remotes/origin/${STATE_BRANCH}"
+              git reset --hard "refs/remotes/origin/${STATE_BRANCH}"
+            else
+              git checkout --detach HEAD >/dev/null 2>&1 || true
+              git branch -D "$STATE_BRANCH" >/dev/null 2>&1 || true
+              git checkout --orphan "$STATE_BRANCH"
+              git rm -rf --ignore-unmatch . >/dev/null 2>&1 || true
+              git clean -fdx
+            fi
 
-            git fetch --no-tags origin \
-              "refs/heads/${COUNTER_BRANCH}:refs/remotes/origin/${COUNTER_BRANCH}"
-
-            git reset --hard "refs/remotes/origin/${COUNTER_BRANCH}"
-
-            # Reuse existing assignment if available.
             if [[ -s "$ASSIGNMENT_FILE" ]]; then
-
               PBI_ID="$(tr -d '[:space:]' < "$ASSIGNMENT_FILE")"
-
-              [[ "$PBI_ID" =~ ^PBI[0-9]+$ ]] || {
-                echo "Invalid assignment in $ASSIGNMENT_FILE: $PBI_ID"
-                exit 1
-              }
-
-              echo "Existing assignment found: $PBI_ID"
-              break
+              if [[ "$PBI_ID" =~ ^PBI[0-9]+$ ]]; then
+                MODE="REUSED"
+                echo "Reusing existing assignment: $PBI_ID"
+                break
+              fi
             fi
 
-            # Initialize the counter if it does not exist.
-            if [[ ! -s "$COUNTER_FILE" ]]; then
-              echo "Initializing PBI counter to $INITIAL_COUNTER"
-              printf '%s\n' "$INITIAL_COUNTER" > "$COUNTER_FILE"
+            LAST_NUMBER="$((10#$INITIAL_COUNTER))"
+
+            if [[ -s "$COUNTER_FILE" ]]; then
+              RAW_COUNTER="$(tr -d '[:space:]' < "$COUNTER_FILE")"
+              if [[ "$RAW_COUNTER" =~ ^[0-9]+$ ]] && (( 10#$RAW_COUNTER > LAST_NUMBER )); then
+                LAST_NUMBER="$((10#$RAW_COUNTER))"
+              fi
             fi
 
-            LAST_NUMBER="$(tr -d '[:space:]' < "$COUNTER_FILE")"
-
-            [[ "$LAST_NUMBER" =~ ^[0-9]+$ ]] || {
-              echo "Invalid counter value: $LAST_NUMBER"
-              exit 1
-            }
+            if [[ "$STATE_BRANCH" == "$PRIMARY_BRANCH" ]] && git ls-remote --exit-code --heads origin "$FALLBACK_BRANCH" >/dev/null 2>&1; then
+              git fetch --no-tags origin "refs/heads/${FALLBACK_BRANCH}:refs/remotes/origin/${FALLBACK_BRANCH}" >/dev/null 2>&1 || true
+              FB_ASSIGN="$(git show "refs/remotes/origin/${FALLBACK_BRANCH}:${ASSIGNMENT_FILE}" 2>/dev/null | tr -d '[:space:]' || true)"
+              if [[ "$FB_ASSIGN" =~ ^PBI[0-9]+$ ]]; then
+                PBI_ID="$FB_ASSIGN"
+                MODE="REUSED"
+                STATE_BRANCH="$FALLBACK_BRANCH"
+                echo "Reusing existing assignment from ${FALLBACK_BRANCH}: $PBI_ID"
+                break
+              fi
+              FB_COUNTER="$(git show "refs/remotes/origin/${FALLBACK_BRANCH}:${COUNTER_FILE}" 2>/dev/null | tr -d '[:space:]' || true)"
+              if [[ "$FB_COUNTER" =~ ^[0-9]+$ ]] && (( 10#$FB_COUNTER > LAST_NUMBER )); then
+                LAST_NUMBER="$((10#$FB_COUNTER))"
+              fi
+            fi
 
             NEXT_NUMBER=$((LAST_NUMBER + 1))
             PBI_ID="$(printf 'PBI%04d' "$NEXT_NUMBER")"
 
-            echo "Allocating $PBI_ID to issue #$ISSUE_NUMBER"
-
-            mkdir -p assignments
-
+            mkdir -p "${STATE_DIR}/assignments"
             printf '%s\n' "$NEXT_NUMBER" > "$COUNTER_FILE"
             printf '%s\n' "$PBI_ID" > "$ASSIGNMENT_FILE"
 
-            git add "$COUNTER_FILE" "$ASSIGNMENT_FILE"
+            git add -f "$COUNTER_FILE" "$ASSIGNMENT_FILE"
+            git commit -m "[skip ci] chore: allocate ${PBI_ID} to issue #${ISSUE_NUMBER}"
 
-            git commit -m "chore: allocate $PBI_ID to issue #$ISSUE_NUMBER"
+            set +e
+            PUSH_OUT="$(git push --atomic origin "HEAD:refs/heads/${STATE_BRANCH}" 2>&1)"
+            PUSH_RC=$?
+            set -e
 
-            # Push atomically to avoid duplicate allocations.
-            if git push --atomic origin "HEAD:refs/heads/${COUNTER_BRANCH}"; then
-              echo "Successfully allocated $PBI_ID"
+            if [[ "$PUSH_RC" -eq 0 ]]; then
+              MODE="ALLOCATED"
+              echo "Allocated ${PBI_ID} successfully on ${STATE_BRANCH}."
               break
             fi
 
+            echo "$PUSH_OUT"
             PBI_ID=""
 
-            echo "Push failed. Fetching latest counter before retry."
+            if [[ "$STATE_BRANCH" == "$PRIMARY_BRANCH" ]] && echo "$PUSH_OUT" | grep -qiE "protected branch|GH006|GH013|repository rule|not allowed to push|permission|403"; then
+              echo "::notice::Branch '${PRIMARY_BRANCH}' blocks direct bot pushes. Automatically switching counter state to '${FALLBACK_BRANCH}'."
+              STATE_BRANCH="$FALLBACK_BRANCH"
+              continue
+            fi
+
+            echo "Push contention detected. Retrying..."
             sleep "$attempt"
           done
+          echo "::endgroup::"
 
           if [[ -z "$PBI_ID" ]]; then
-            echo "Failed to allocate PBI number after 10 attempts."
+            echo "::error::Failed to allocate PBI number after 10 attempts."
             exit 1
           fi
 
-          # Get the current issue title.
-          CURRENT_TITLE="$(gh issue view "$ISSUE_NUMBER" --json title --jq '.title')"
+          NEW_TITLE="[${PBI_ID}] ${CURRENT_TITLE}"
 
-          # Avoid duplicate PBI prefixes.
-          if [[ "$CURRENT_TITLE" == "[$PBI_ID]"* ]]; then
-            echo "Issue #$ISSUE_NUMBER already has $PBI_ID."
-            exit 0
-          fi
+          jq -n --arg title "$NEW_TITLE" '{title: $title}' \
+            | gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" --input - >/dev/null
 
-          # Do not overwrite another PBI number.
-          if [[ "$CURRENT_TITLE" =~ ^\[PBI[0-9]+\] ]]; then
-            echo "Issue already has a different PBI number."
-            exit 1
-          fi
+          write_output "pbi_id" "$PBI_ID"
+          write_output "mode" "$MODE"
+          write_output "state_branch" "$STATE_BRANCH"
+          write_output "old_title" "$CURRENT_TITLE"
+          write_output "new_title" "$NEW_TITLE"
+          write_output "issue_url" "$ISSUE_URL"
 
-          # Update issue title.
-          gh issue edit "$ISSUE_NUMBER" \
-            --title "[$PBI_ID] $CURRENT_TITLE"
+          echo "Assigned ${PBI_ID} to Issue #${ISSUE_NUMBER}."
 
-          echo "Successfully assigned $PBI_ID to issue #$ISSUE_NUMBER"
+      - name: Write Visual Summary
+        if: always()
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          PBI_ID: ${{ steps.allocate.outputs.pbi_id }}
+          MODE: ${{ steps.allocate.outputs.mode }}
+          STATE_BRANCH: ${{ steps.allocate.outputs.state_branch }}
+          OLD_TITLE: ${{ steps.allocate.outputs.old_title }}
+          NEW_TITLE: ${{ steps.allocate.outputs.new_title }}
+          ISSUE_URL: ${{ steps.allocate.outputs.issue_url }}
+        run: |
+          MODE_BADGE="${MODE:-DONE}"
+          MODE_BADGE="${MODE_BADGE//_/ }"
+          MODE_BADGE="${MODE_BADGE// /%20}"
+          {
+            echo "# PBI Number Assignment Report"
+            echo ""
+            echo "![PBI](https://img.shields.io/badge/PBI-${PBI_ID:-UNKNOWN}-1f883d?style=for-the-badge) ![MODE](https://img.shields.io/badge/ACTION-${MODE_BADGE}-0969da?style=for-the-badge)"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Issue | [#${ISSUE_NUMBER}](${ISSUE_URL}) |"
+            echo "| Assigned PBI ID | \`${PBI_ID}\` |"
+            echo "| Action Mode | \`${MODE}\` |"
+            echo "| Counter State Branch | \`${STATE_BRANCH:-master}\` |"
+            echo "| Previous Title | ${OLD_TITLE} |"
+            echo "| Updated Title | ${NEW_TITLE} |"
+          } >> "$GITHUB_STEP_SUMMARY"

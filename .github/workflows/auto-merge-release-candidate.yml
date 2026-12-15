@@ -1,21 +1,178 @@
-name: Auto-merge Release Candidate PRs
+name: Auto-Merge Release Candidate PRs
+
+run-name: "RC Auto-Merge | PR #${{ github.event.pull_request.number || inputs.pr_number }}"
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
     branches:
       - release-candidate
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number targeting release-candidate"
+        required: true
+        type: number
 
 permissions:
+  contents: write
   pull-requests: write
+
+concurrency:
+  group: auto-merge-rc-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
 
 jobs:
   enable-auto-merge:
-    if: github.event.pull_request.draft == false
+    name: "01 | Arm Release Candidate Auto-Merge"
     runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository) }}
+
     steps:
-      - name: Enable auto-merge when repository requirements are met
+      - name: Evaluate & Enable Auto-Merge
+        id: automerge
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto "$PR_URL"
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
+        run: |
+          set -Eeuo pipefail
+
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || {
+            echo "::error::Invalid pull request number: $PR_NUMBER"
+            exit 1
+          }
+
+          write_output() {
+            local key="$1"
+            local val
+            val="$(printf '%s' "$2" | tr '\r\n' '  ')"
+            echo "${key}=${val}" >> "$GITHUB_OUTPUT"
+          }
+
+          PR_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")"
+          PR_STATE="$(printf '%s' "$PR_JSON" | jq -r '.state')"
+          IS_DRAFT="$(printf '%s' "$PR_JSON" | jq -r '.draft')"
+          BASE_REF="$(printf '%s' "$PR_JSON" | jq -r '.base.ref')"
+          HEAD_REF="$(printf '%s' "$PR_JSON" | jq -r '.head.ref')"
+          HEAD_REPO="$(printf '%s' "$PR_JSON" | jq -r '.head.repo.full_name // ""')"
+          PR_TITLE="$(printf '%s' "$PR_JSON" | jq -r '.title')"
+          PR_URL="$(printf '%s' "$PR_JSON" | jq -r '.html_url')"
+          AUTO_MERGE_SET="$(printf '%s' "$PR_JSON" | jq -r '.auto_merge != null')"
+
+          write_outputs() {
+            write_output "status" "$1"
+            write_output "color" "$2"
+            write_output "detail" "$3"
+            write_output "method" "$4"
+            write_output "pr_title" "$PR_TITLE"
+            write_output "pr_url" "$PR_URL"
+            write_output "route" "${HEAD_REF} -> ${BASE_REF}"
+          }
+
+          if [[ "$BASE_REF" != "release-candidate" ]]; then
+            echo "::notice::PR #${PR_NUMBER} targets '${BASE_REF}', not 'release-candidate'. Skipping."
+            write_outputs "SKIPPED_BRANCH" "6e7781" "Target branch is ${BASE_REF} (only release-candidate is eligible)." "N/A"
+            exit 0
+          fi
+
+          if [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::warning::PR #${PR_NUMBER} originates from an external fork (${HEAD_REPO}). Auto-merge skipped."
+            write_outputs "SKIPPED_FORK" "9a6700" "External fork PRs require manual merge." "N/A"
+            exit 0
+          fi
+
+          if [[ "$PR_STATE" != "open" ]]; then
+            echo "PR #${PR_NUMBER} is already ${PR_STATE}."
+            write_outputs "ALREADY_CLOSED" "6e7781" "PR state is ${PR_STATE}." "N/A"
+            exit 0
+          fi
+
+          if [[ "$IS_DRAFT" == "true" ]]; then
+            echo "PR #${PR_NUMBER} is a draft. Will arm auto-merge when marked Ready for Review."
+            write_outputs "WAITING_DRAFT" "6e7781" "PR is in draft mode." "N/A"
+            exit 0
+          fi
+
+          if [[ "$AUTO_MERGE_SET" == "true" ]]; then
+            echo "Auto-merge is already enabled on PR #${PR_NUMBER}."
+            write_outputs "ALREADY_ENABLED" "1f883d" "Auto-merge was already armed for this pull request." "Configured"
+            exit 0
+          fi
+
+          REPO_JSON="$(gh api "repos/${GITHUB_REPOSITORY}")"
+          ALLOW_AUTO_MERGE="$(printf '%s' "$REPO_JSON" | jq -r '.allow_auto_merge')"
+          ALLOW_MERGE="$(printf '%s' "$REPO_JSON" | jq -r '.allow_merge_commit')"
+          ALLOW_SQUASH="$(printf '%s' "$REPO_JSON" | jq -r '.allow_squash_merge')"
+          ALLOW_REBASE="$(printf '%s' "$REPO_JSON" | jq -r '.allow_rebase_merge')"
+
+          if [[ "$ALLOW_AUTO_MERGE" != "true" ]]; then
+            echo "::warning::Repository setting 'Allow auto-merge' is disabled. Enable it under Settings -> General -> Pull Requests."
+            write_outputs "SETTING_DISABLED" "9a6700" "Enable 'Allow auto-merge' in Repository Settings -> General -> Pull Requests." "N/A"
+            exit 0
+          fi
+
+          if [[ "$ALLOW_MERGE" == "true" ]]; then
+            MERGE_FLAG="--merge"
+            MERGE_NAME="merge"
+          elif [[ "$ALLOW_SQUASH" == "true" ]]; then
+            MERGE_FLAG="--squash"
+            MERGE_NAME="squash"
+          elif [[ "$ALLOW_REBASE" == "true" ]]; then
+            MERGE_FLAG="--rebase"
+            MERGE_NAME="rebase"
+          else
+            echo "::warning::No merge method is enabled in repository settings."
+            write_outputs "NO_MERGE_METHOD" "9a6700" "Enable at least one merge strategy in repository settings." "N/A"
+            exit 0
+          fi
+
+          set +e
+          MERGE_OUTPUT="$(gh pr merge --auto "$MERGE_FLAG" "$PR_NUMBER" 2>&1)"
+          MERGE_RC=$?
+          set -e
+
+          echo "$MERGE_OUTPUT"
+
+          if [[ "$MERGE_RC" -eq 0 ]]; then
+            write_outputs "AUTO_MERGE_ARMED" "1f883d" "Auto-merge enabled. PR will merge automatically once all required checks and reviews pass." "$MERGE_NAME"
+            exit 0
+          fi
+
+          if echo "$MERGE_OUTPUT" | grep -qiE "clean status|already mergeable"; then
+            echo "::notice::PR #${PR_NUMBER} is already in CLEAN state (no blocking branch protection checks pending)."
+            write_outputs "READY_CLEAN" "0969da" "PR already meets all branch rules (CLEAN state) and can be merged directly, or add required status checks/reviews on release-candidate to gate auto-merge." "$MERGE_NAME"
+            exit 0
+          fi
+
+          echo "::warning::Auto-merge deferred by GitHub: ${MERGE_OUTPUT}"
+          write_outputs "DEFERRED" "9a6700" "${MERGE_OUTPUT}" "$MERGE_NAME"
+          exit 0
+
+      - name: Write Visual Summary
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          STATUS: ${{ steps.automerge.outputs.status }}
+          COLOR: ${{ steps.automerge.outputs.color }}
+          DETAIL: ${{ steps.automerge.outputs.detail }}
+          METHOD: ${{ steps.automerge.outputs.method }}
+          PR_TITLE: ${{ steps.automerge.outputs.pr_title }}
+          PR_URL: ${{ steps.automerge.outputs.pr_url }}
+          ROUTE: ${{ steps.automerge.outputs.route }}
+        run: |
+          STATUS_BADGE="${STATUS:-DONE}"
+          STATUS_BADGE="${STATUS_BADGE//_/ }"
+          STATUS_BADGE="${STATUS_BADGE// /%20}"
+          {
+            echo "# Release Candidate Auto-Merge Report"
+            echo ""
+            echo "![STATUS](https://img.shields.io/badge/AUTO%20MERGE-${STATUS_BADGE}-${COLOR:-0969da}?style=for-the-badge) ![METHOD](https://img.shields.io/badge/METHOD-${METHOD:-NA}-6e7781?style=for-the-badge)"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Pull Request | [#${PR_NUMBER}](${PR_URL}) |"
+            echo "| Title | ${PR_TITLE} |"
+            echo "| Branch Route | \`${ROUTE}\` |"
+            echo "| Merge Strategy | \`${METHOD}\` |"
+            echo "| Details | ${DETAIL} |"
+          } >> "$GITHUB_STEP_SUMMARY"

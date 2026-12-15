@@ -159,6 +159,7 @@ export class HelpBotAssistantElement extends HTMLElement {
     this._debounceTimer = null;
     this._closeTimer = null;
     this._focusTimer = null;
+    this._revealTimer = null;
 
     this._handleContextChanged = this._handleContextChanged.bind(this);
     this._handleKeyDown = this._handleKeyDown.bind(this);

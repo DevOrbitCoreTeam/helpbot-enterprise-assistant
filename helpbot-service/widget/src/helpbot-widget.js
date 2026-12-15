@@ -157,6 +157,8 @@ export class HelpBotAssistantElement extends HTMLElement {
     this._errorMessage = "";
     this._observer = null;
     this._debounceTimer = null;
+    this._closeTimer = null;
+    this._focusTimer = null;
 
     this._handleContextChanged = this._handleContextChanged.bind(this);
     this._handleKeyDown = this._handleKeyDown.bind(this);
@@ -174,6 +176,10 @@ export class HelpBotAssistantElement extends HTMLElement {
     window.removeEventListener("keydown", this._handleKeyDown);
     if (this._observer) this._observer.disconnect();
     if (this._debounceTimer) clearTimeout(this._debounceTimer);
+    if (this._closeTimer) clearTimeout(this._closeTimer);
+    if (this._focusTimer) clearTimeout(this._focusTimer);
+    this._closeTimer = null;
+    this._focusTimer = null;
   }
 
   async configure(config, contextProvider) {
@@ -298,11 +304,15 @@ export class HelpBotAssistantElement extends HTMLElement {
         ${this._isOpen ? "inert" : ""}
         aria-label="Open HelpBot AI assistant"
       >
-        <svg class="hb-launcher-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          <path d="M9 10h6" />
-          <path d="M9 14h3" />
-        </svg>
+        <span class="hb-launcher-mark" aria-hidden="true">
+          <svg class="hb-launcher-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3.5" y="5.5" width="17" height="13" rx="5" />
+            <path d="M12 2.5v3" />
+            <circle cx="9" cy="12" r="0.8" fill="currentColor" stroke="none" />
+            <circle cx="15" cy="12" r="0.8" fill="currentColor" stroke="none" />
+            <path d="M9.5 15h5" />
+          </svg>
+        </span>
         <span>HelpBot AI</span>
         <span class="hb-launcher-dot" aria-hidden="true"></span>
       </button>
@@ -387,10 +397,19 @@ export class HelpBotAssistantElement extends HTMLElement {
   }
 
   _setOpen(open) {
+    if (this._closeTimer) {
+      clearTimeout(this._closeTimer);
+      this._closeTimer = null;
+    }
+    if (this._focusTimer) {
+      clearTimeout(this._focusTimer);
+      this._focusTimer = null;
+    }
+
     this._isOpen = open;
     const panel = this.shadowRoot.querySelector(".hb-panel");
     const launcher = this.shadowRoot.querySelector('[data-action="toggle-open"]');
-    if (panel) panel.hidden = !open;
+
     if (launcher) {
       launcher.classList.toggle("is-hidden", open);
       launcher.setAttribute("aria-expanded", open ? "true" : "false");
@@ -403,12 +422,44 @@ export class HelpBotAssistantElement extends HTMLElement {
     }
 
     if (open) {
+      if (panel) {
+        panel.hidden = false;
+        if (panel.classList) {
+          panel.classList.remove("is-closing");
+          panel.classList.remove("is-opening");
+          void panel.offsetWidth;
+          panel.classList.add("is-opening");
+        }
+      }
       this._latestSnapshot = analyzeVisiblePage();
       this._updateContextBar();
       const input = this.shadowRoot.querySelector('[data-role="input"]');
-      if (input) setTimeout(() => input.focus(), 0);
-    } else if (launcher) {
-      launcher.focus();
+      if (input) {
+        this._focusTimer = setTimeout(() => {
+          if (this._isOpen && this.isConnected) input.focus();
+          this._focusTimer = null;
+        }, 120);
+      }
+    } else {
+      if (panel) {
+        if (panel.classList) {
+          panel.classList.remove("is-opening");
+          panel.classList.add("is-closing");
+          this._closeTimer = setTimeout(() => {
+            if (!this._isOpen && this.isConnected) panel.hidden = true;
+            panel.classList.remove("is-closing");
+            this._closeTimer = null;
+          }, 220);
+        } else {
+          panel.hidden = true;
+        }
+      }
+      if (launcher) {
+        this._focusTimer = setTimeout(() => {
+          if (!this._isOpen && this.isConnected) launcher.focus();
+          this._focusTimer = null;
+        }, 220);
+      }
     }
   }
 

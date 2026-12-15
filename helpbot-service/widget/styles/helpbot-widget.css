@@ -174,8 +174,10 @@
   flex-direction: column;
   overflow: hidden;
   margin-bottom: 12px;
-  animation: hb-panel-in 180ms var(--hb-ease);
-  transition: width 180ms var(--hb-ease), height 180ms var(--hb-ease);
+  transform-origin: calc(100% - 26px) calc(100% - 26px);
+  transition:
+    width 180ms var(--hb-ease),
+    height 180ms var(--hb-ease);
 }
 
 .hb-panel.expanded {
@@ -188,14 +190,40 @@
   display: none;
 }
 
+.hb-panel.is-opening {
+  animation: hb-panel-in 220ms var(--hb-ease) both;
+}
+
+.hb-panel.is-closing {
+  animation: hb-panel-out 220ms var(--hb-ease) both;
+  pointer-events: none;
+}
+
 @keyframes hb-panel-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(6px) scale(0.99);
+    transform: translate(8px, 8px) scale(0.12);
   }
-  to {
+  55% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes hb-panel-out {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(8px, 8px) scale(0.12);
   }
 }
 

@@ -188,6 +188,10 @@
   display: none;
 }
 
+.hb-panel.is-closing {
+  animation: hb-panel-out 220ms var(--hb-ease) forwards;
+}
+
 @keyframes hb-panel-in {
   from {
     opacity: 0;
@@ -196,6 +200,17 @@
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hb-panel-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
   }
 }
 
@@ -639,6 +654,10 @@
   .hb-dot {
     animation: none;
     transition: none;
+  }
+
+  .hb-panel.is-closing {
+    animation: none;
   }
 }
 

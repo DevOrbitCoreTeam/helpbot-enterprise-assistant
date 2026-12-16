@@ -308,12 +308,12 @@ export class HelpBotAssistantElement extends HTMLElement {
         aria-label="Open HelpBot AI assistant"
       >
         <span class="hb-launcher-mark" aria-hidden="true">
-          <svg class="hb-launcher-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3.5" y="5.5" width="17" height="13" rx="5" />
-            <path d="M12 2.5v3" />
-            <circle cx="9" cy="12" r="0.8" fill="currentColor" stroke="none" />
-            <circle cx="15" cy="12" r="0.8" fill="currentColor" stroke="none" />
-            <path d="M9.5 15h5" />
+          <svg class="hb-launcher-icon" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3.5" y="7" width="17" height="13" rx="5" />
+            <path d="M12 4v3" />
+            <circle cx="9" cy="13.5" r="0.8" fill="currentColor" stroke="none" />
+            <circle cx="15" cy="13.5" r="0.8" fill="currentColor" stroke="none" />
+            <path d="M9.5 16.5h5" />
           </svg>
         </span>
       </button>

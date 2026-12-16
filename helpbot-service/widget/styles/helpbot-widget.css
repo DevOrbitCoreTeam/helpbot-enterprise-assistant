@@ -75,33 +75,39 @@
    ========================================================================== */
 
 .hb-launcher {
+  --hb-launcher-bg: #29364f;
+  --hb-launcher-bg-hover: #35435d;
+  --hb-launcher-border: #64748b;
+  --hb-launcher-ink: #ffffff;
+  --hb-launcher-ring: #a5b4fc;
+  --hb-launcher-shadow: 0 10px 26px rgba(15, 23, 42, 0.3), 0 2px 6px rgba(41, 54, 79, 0.24);
+  --hb-launcher-shadow-hover: 0 14px 32px rgba(15, 23, 42, 0.34), 0 4px 10px rgba(41, 54, 79, 0.3);
+
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 54px;
   height: 54px;
-  border: 1px solid rgba(20, 23, 26, 0.14);
+  border: 1px solid var(--hb-launcher-border);
   border-radius: 50%;
-  background: var(--hb-brand-orange);
-  color: var(--hb-brand-orange-ink);
+  background: var(--hb-launcher-bg);
+  color: var(--hb-launcher-ink);
   padding: 0;
   cursor: pointer;
-  box-shadow: var(--hb-shadow-launcher);
+  box-shadow: var(--hb-launcher-shadow);
   transition:
     background-color 150ms var(--hb-ease),
     box-shadow 150ms var(--hb-ease);
 }
 
 .hb-launcher-mark {
-  width: 42px;
-  height: 42px;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--hb-header-bg);
-  color: #ffffff;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: var(--hb-launcher-ink);
   flex-shrink: 0;
 }
 
@@ -113,10 +119,10 @@
 }
 
 .hb-launcher-icon {
-  width: 21px;
-  height: 21px;
+  width: 55%;
+  height: 55%;
   flex-shrink: 0;
-  color: #ffffff;
+  color: currentColor;
 }
 
 .hb-launcher-dot {
@@ -130,11 +136,41 @@
 }
 
 .hb-launcher:hover {
-  background: var(--hb-brand-orange-hover);
-  box-shadow: 0 14px 32px rgba(32, 37, 43, 0.25), 0 4px 10px rgba(254, 80, 0, 0.28);
+  border-radius: 50%;
+  background: var(--hb-launcher-bg-hover);
+  box-shadow: var(--hb-launcher-shadow-hover);
 }
 
-.hb-launcher:focus-visible,
+:host-context([data-theme="dark"]) .hb-launcher,
+:host-context([data-bs-theme="dark"]) .hb-launcher,
+:host-context(.dark) .hb-launcher {
+  --hb-launcher-bg: #475569;
+  --hb-launcher-bg-hover: #596a82;
+  --hb-launcher-border: #cbd5e1;
+  --hb-launcher-ink: #ffffff;
+  --hb-launcher-ring: #e0e7ff;
+  --hb-launcher-shadow: 0 10px 26px rgba(2, 6, 23, 0.54), 0 2px 8px rgba(148, 163, 184, 0.24);
+  --hb-launcher-shadow-hover: 0 14px 32px rgba(2, 6, 23, 0.62), 0 4px 10px rgba(148, 163, 184, 0.3);
+}
+
+@media (prefers-color-scheme: dark) {
+  .hb-launcher {
+    --hb-launcher-bg: #475569;
+    --hb-launcher-bg-hover: #596a82;
+    --hb-launcher-border: #cbd5e1;
+    --hb-launcher-ink: #ffffff;
+    --hb-launcher-ring: #e0e7ff;
+    --hb-launcher-shadow: 0 10px 26px rgba(2, 6, 23, 0.54), 0 2px 8px rgba(148, 163, 184, 0.24);
+    --hb-launcher-shadow-hover: 0 14px 32px rgba(2, 6, 23, 0.62), 0 4px 10px rgba(148, 163, 184, 0.3);
+  }
+}
+
+.hb-launcher:focus-visible {
+  border-radius: 50%;
+  outline: 2px solid var(--hb-launcher-ring);
+  outline-offset: 3px;
+}
+
 .hb-btn:focus-visible,
 .hb-input:focus-visible,
 .hb-history-item:focus-visible {
@@ -671,8 +707,8 @@
   }
 
   .hb-launcher-mark {
-    width: 36px;
-    height: 36px;
+    width: 100%;
+    height: 100%;
   }
 
   .hb-panel,

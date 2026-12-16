@@ -234,7 +234,9 @@ export class HelpBotAssistantElement extends HTMLElement {
 
   _renderShell() {
     const apiBase = (this._config && this._config.api_base_url) || "";
-    const cssUrl = apiBase ? `${apiBase.replace(/\/+$/, "")}${STYLESHEET_PATH}` : "";
+    const cssUrl = apiBase
+      ? `${apiBase.replace(/\/+$/, "")}${STYLESHEET_PATH}?v=2`
+      : "";
     const title = (this._config && this._config.widget_title) || "HelpBot AI Assistant";
 
     this.shadowRoot.innerHTML = `
@@ -659,8 +661,7 @@ export class HelpBotAssistantElement extends HTMLElement {
         return `
           <div class="hb-bubble ${msg.sender === "user" ? "user" : "assistant"}">
             <div>${escapeHtml(msg.content)}</div>
-            ${sourcesHtml}
-          </div>`;
+            ${sourcesHtml}</div>`;
       })
       .join("");
 

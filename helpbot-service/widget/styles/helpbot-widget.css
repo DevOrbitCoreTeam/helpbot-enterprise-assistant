@@ -188,9 +188,9 @@
    ========================================================================== */
 
 .hb-panel {
-  width: min(416px, calc(100vw - 24px));
-  height: min(610px, calc(100vh - 96px));
-  max-height: calc(100dvh - 88px);
+  width: min(400px, calc(100vw - 24px));
+  height: min(620px, calc(100dvh - 96px));
+  max-height: calc(100dvh - 96px);
   background: var(--hb-surface);
   border: 1px solid var(--hb-border);
   border-radius: var(--hb-radius);
@@ -198,7 +198,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  margin-bottom: 12px;
+  margin: 0;
   transform-origin: calc(100% - 26px) calc(100% - 26px);
   transition:
     width 180ms var(--hb-ease),
@@ -207,8 +207,8 @@
 
 .hb-panel.expanded {
   width: min(640px, calc(100vw - 24px));
-  height: min(760px, calc(100vh - 96px));
-  max-height: calc(100dvh - 88px);
+  height: min(760px, calc(100dvh - 96px));
+  max-height: calc(100dvh - 96px);
 }
 
 .hb-panel[hidden] {
@@ -265,6 +265,7 @@
   background: var(--hb-header-bg);
   border-bottom: 3px solid var(--hb-brand-orange);
   color: #ffffff;
+  flex: 0 0 auto;
 }
 
 .hb-header-brand {
@@ -381,6 +382,7 @@
   font-size: 11.5px;
   font-weight: 500;
   color: var(--hb-text-secondary);
+  flex: 0 0 auto;
 }
 
 .hb-context-label {
@@ -459,11 +461,12 @@
 
 .hb-messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   background: var(--hb-surface);
 }
 
@@ -492,13 +495,25 @@
 }
 
 .hb-bubble {
-  max-width: 88%;
+  width: fit-content;
+  height: auto;
+  max-width: 80%;
+  min-width: 0;
+  flex-shrink: 0;
   padding: 10px 13px;
   border-radius: 10px;
   font-size: 13px;
-  white-space: pre-wrap;
+  white-space: normal;
+  overflow-wrap: break-word;
   word-break: break-word;
   line-height: 1.5;
+}
+
+.hb-bubble > div {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .hb-bubble.user {
@@ -600,6 +615,10 @@
   border-top: 1px solid var(--hb-err-border);
   font-size: 12px;
   font-weight: 500;
+  max-height: 140px;
+  overflow-y: auto;
+  overflow-wrap: break-word;
+  flex: 0 0 auto;
 }
 
 .hb-error-banner[hidden] {
@@ -613,6 +632,7 @@
   padding: 10px 12px;
   border-top: 1px solid var(--hb-border);
   background: var(--hb-surface-alt);
+  flex: 0 0 auto;
 }
 
 .hb-input {
@@ -697,8 +717,8 @@
 
 @media (max-width: 480px) {
   :host {
-    right: 12px;
-    bottom: 12px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   }
 
   .hb-launcher {
@@ -713,9 +733,9 @@
 
   .hb-panel,
   .hb-panel.expanded {
-    width: calc(100vw - 24px);
-    height: min(560px, calc(100vh - 84px));
-    max-height: calc(100dvh - 80px);
+    width: calc(100vw - 16px);
+    height: calc(100dvh - 16px - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 16px - env(safe-area-inset-bottom, 0px));
   }
 
   @keyframes hb-panel-in {

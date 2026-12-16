@@ -157,6 +157,9 @@ export class HelpBotAssistantElement extends HTMLElement {
     this._errorMessage = "";
     this._observer = null;
     this._debounceTimer = null;
+    this._closeTimer = null;
+    this._focusTimer = null;
+    this._revealTimer = null;
 
     this._handleContextChanged = this._handleContextChanged.bind(this);
     this._handleKeyDown = this._handleKeyDown.bind(this);
@@ -174,6 +177,12 @@ export class HelpBotAssistantElement extends HTMLElement {
     window.removeEventListener("keydown", this._handleKeyDown);
     if (this._observer) this._observer.disconnect();
     if (this._debounceTimer) clearTimeout(this._debounceTimer);
+    if (this._closeTimer) clearTimeout(this._closeTimer);
+    if (this._focusTimer) clearTimeout(this._focusTimer);
+    if (this._revealTimer) clearTimeout(this._revealTimer);
+    this._closeTimer = null;
+    this._focusTimer = null;
+    this._revealTimer = null;
   }
 
   async configure(config, contextProvider) {
@@ -298,13 +307,15 @@ export class HelpBotAssistantElement extends HTMLElement {
         ${this._isOpen ? "inert" : ""}
         aria-label="Open HelpBot AI assistant"
       >
-        <svg class="hb-launcher-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          <path d="M9 10h6" />
-          <path d="M9 14h3" />
-        </svg>
-        <span>HelpBot AI</span>
-        <span class="hb-launcher-dot" aria-hidden="true"></span>
+        <span class="hb-launcher-mark" aria-hidden="true">
+          <svg class="hb-launcher-icon" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3.5" y="7" width="17" height="13" rx="5" />
+            <path d="M12 4v3" />
+            <circle cx="9" cy="13.5" r="0.8" fill="currentColor" stroke="none" />
+            <circle cx="15" cy="13.5" r="0.8" fill="currentColor" stroke="none" />
+            <path d="M9.5 16.5h5" />
+          </svg>
+        </span>
       </button>
     `;
 
@@ -386,29 +397,121 @@ export class HelpBotAssistantElement extends HTMLElement {
     }, 120);
   }
 
+  _revealLauncher() {
+    if (this.isConnected === false || this._isOpen) return;
+    const launcher = this.shadowRoot.querySelector('[data-action="toggle-open"]');
+    if (!launcher) return;
+
+    launcher.classList.toggle("is-hidden", false);
+    launcher.removeAttribute("inert");
+    launcher.setAttribute("aria-expanded", "false");
+    launcher.setAttribute("aria-hidden", "false");
+
+    if (this._focusTimer) clearTimeout(this._focusTimer);
+    this._focusTimer = setTimeout(() => {
+      if (!this._isOpen && this.isConnected !== false) launcher.focus();
+      this._focusTimer = null;
+    }, 0);
+  }
+
   _setOpen(open) {
+    if (this._closeTimer) {
+      clearTimeout(this._closeTimer);
+      this._closeTimer = null;
+    }
+    if (this._focusTimer) {
+      clearTimeout(this._focusTimer);
+      this._focusTimer = null;
+    }
+    if (this._revealTimer) {
+      clearTimeout(this._revealTimer);
+      this._revealTimer = null;
+    }
+
     this._isOpen = open;
     const panel = this.shadowRoot.querySelector(".hb-panel");
     const launcher = this.shadowRoot.querySelector('[data-action="toggle-open"]');
-    if (panel) panel.hidden = !open;
-    if (launcher) {
-      launcher.classList.toggle("is-hidden", open);
-      launcher.setAttribute("aria-expanded", open ? "true" : "false");
-      launcher.setAttribute("aria-hidden", open ? "true" : "false");
-      if (open) {
-        launcher.setAttribute("inert", "");
-      } else {
-        launcher.removeAttribute("inert");
-      }
-    }
 
     if (open) {
+      if (launcher) {
+        launcher.classList.toggle("is-hidden", true);
+        launcher.setAttribute("aria-expanded", "true");
+        launcher.setAttribute("aria-hidden", "true");
+        launcher.setAttribute("inert", "");
+      }
+      if (panel) {
+        if (panel._hbCloseAnimationHandler) {
+          panel.removeEventListener("animationend", panel._hbCloseAnimationHandler);
+          panel._hbCloseAnimationHandler = null;
+        }
+        panel.hidden = false;
+        if (panel.classList) {
+          panel.classList.remove("is-closing");
+          panel.classList.remove("is-opening");
+          void panel.offsetWidth;
+          panel.classList.add("is-opening");
+        }
+      }
       this._latestSnapshot = analyzeVisiblePage();
       this._updateContextBar();
       const input = this.shadowRoot.querySelector('[data-role="input"]');
-      if (input) setTimeout(() => input.focus(), 0);
-    } else if (launcher) {
-      launcher.focus();
+      if (input) {
+        this._focusTimer = setTimeout(() => {
+          if (this._isOpen && this.isConnected !== false) input.focus();
+          this._focusTimer = null;
+        }, 120);
+      }
+    } else {
+      if (launcher) {
+        launcher.classList.toggle("is-hidden", true);
+        launcher.setAttribute("aria-expanded", "false");
+        launcher.setAttribute("aria-hidden", "true");
+        launcher.setAttribute("inert", "");
+      }
+      if (panel) {
+        if (panel.classList) {
+          panel.classList.remove("is-opening");
+          panel.classList.add("is-closing");
+
+          if (panel._hbCloseAnimationHandler) {
+            panel.removeEventListener("animationend", panel._hbCloseAnimationHandler);
+          }
+          panel._hbCloseAnimationHandler = (event) => {
+            if (event.animationName !== "hb-panel-out" || this._isOpen || this.isConnected === false) return;
+
+            if (this._closeTimer) clearTimeout(this._closeTimer);
+            if (this._revealTimer) clearTimeout(this._revealTimer);
+            this._closeTimer = null;
+            this._revealTimer = null;
+
+            panel.hidden = true;
+            panel.classList.remove("is-closing");
+            panel.removeEventListener("animationend", panel._hbCloseAnimationHandler);
+            panel._hbCloseAnimationHandler = null;
+            this._revealLauncher();
+          };
+          panel.addEventListener("animationend", panel._hbCloseAnimationHandler);
+
+          this._revealTimer = setTimeout(() => {
+            if (this._isOpen || this.isConnected === false) return;
+            if (this._closeTimer) clearTimeout(this._closeTimer);
+            this._closeTimer = null;
+            panel.hidden = true;
+            panel.classList.remove("is-closing");
+            if (panel._hbCloseAnimationHandler) {
+              panel.removeEventListener("animationend", panel._hbCloseAnimationHandler);
+              panel._hbCloseAnimationHandler = null;
+            }
+            this._revealLauncher();
+            this._revealTimer = null;
+          }, 220);
+        } else {
+          panel.hidden = true;
+          this._revealLauncher();
+        }
+      } else {
+        this._revealLauncher();
+      }
     }
   }
 

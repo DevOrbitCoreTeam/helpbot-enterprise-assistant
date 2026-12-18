@@ -70,10 +70,13 @@ def eligible_file(
     relative_path: str, size_bytes: int | None, max_bytes: int
 ) -> bool:
     """Combine monorepo parser eligibility with strict defense-in-depth exclusions."""
-    if not _parser_eligible_file(relative_path, size_bytes, max_bytes):
-        return False
-    # Defense-in-depth: always exclude .env, keys, DBs, and secret files even if external parser is permissive.
     posix_path = PurePosixPath(relative_path.replace("\\", "/"))
+    if not _parser_eligible_file(relative_path, size_bytes, max_bytes):
+        if posix_path.suffix.lower() != ".vue":
+            return False
+        if not _fallback_parser.eligible_file(relative_path, size_bytes, max_bytes):
+            return False
+    # Defense-in-depth: always exclude .env, keys, DBs, and secret files even if external parser is permissive.
     filename = posix_path.name.lower()
     if filename == ".env" or filename.startswith(".env.") or filename.endswith(".env"):
         return False

@@ -102,11 +102,50 @@
         </table>
       </div>
     </section>
+
+    <ConfirmDialog
+      :open="Boolean(activeDialog)"
+      :title="activeDialog?.action === 'reject' ? 'Reject profile?' : 'Reopen profile?'"
+      :description="dialogDescription"
+      :confirm-label="activeDialog?.action === 'reject' ? 'Reject' : 'Reopen'"
+      :initial-focus="activeDialog?.action === 'reject' ? 'input' : 'cancel'"
+      :busy="dialogBusy"
+      :error-message="dialogError"
+      :danger="activeDialog?.action === 'reject'"
+      @confirm="confirmDialogAction"
+      @cancel="closeDialog"
+    >
+      <template v-if="activeDialog?.action === 'reject'">
+        <div class="erp-field">
+          <label for="profile-rejection-reason" class="erp-field-label">Rejection reason</label>
+          <input
+            id="profile-rejection-reason"
+            v-model="rejectionReason"
+            type="text"
+            class="erp-input"
+            autocomplete="off"
+            :aria-invalid="Boolean(reasonValidation)"
+            :aria-describedby="reasonValidation ? 'profile-rejection-reason-error' : undefined"
+            data-dialog-initial-focus
+            @input="reasonValidation = ''"
+          />
+          <p
+            v-if="reasonValidation"
+            id="profile-rejection-reason-error"
+            class="confirm-dialog-validation"
+            role="alert"
+          >
+            {{ reasonValidation }}
+          </p>
+        </div>
+      </template>
+    </ConfirmDialog>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import { apiRequest } from "../services/api.js";
 import { authStore } from "../services/authStore.js";
 
@@ -116,6 +155,19 @@ const statusFilter = ref("");
 const loading = ref(true);
 const error = ref("");
 const successMsg = ref("");
+const activeDialog = ref(null);
+const rejectionReason = ref("");
+const reasonValidation = ref("");
+const dialogBusy = ref(false);
+const dialogError = ref("");
+
+const dialogDescription = computed(() => {
+  if (!activeDialog.value) return "";
+  if (activeDialog.value.action === "reject") {
+    return `Reject the submitted profile for ${activeDialog.value.profile.full_name}. Provide a reason that will be shared with the profile owner.`;
+  }
+  return `Reopen ${activeDialog.value.profile.full_name}'s profile? It will return to Draft and become editable.`;
+});
 
 function badgeClass(st) {
   if (st === "Approved") return "erp-badge-success";
@@ -156,38 +208,69 @@ async function approveProfile(p) {
   }
 }
 
-async function rejectProfile(p) {
-  const reason = window.prompt(`Enter rejection reason for ${p.full_name}:`);
-  if (!reason || !reason.trim()) return;
-  error.value = "";
-  successMsg.value = "";
-  try {
-    await apiRequest(`/api/profiles/review/${p.profile_type}/${p.id}/reject`, {
-      method: "POST",
-      body: JSON.stringify({ reason: reason.trim() }),
-    });
-    successMsg.value = `Rejected profile for ${p.full_name} and unlocked it for revision.`;
-    await loadProfiles();
-    await authStore.refreshNotifications();
-  } catch (err) {
-    error.value = err.message || "Rejection failed.";
-  }
+function rejectProfile(p) {
+  if (dialogBusy.value) return;
+  activeDialog.value = { action: "reject", profile: p };
+  rejectionReason.value = "";
+  reasonValidation.value = "";
+  dialogError.value = "";
 }
 
-async function reopenProfile(p) {
-  if (!window.confirm(`Reopen ${p.full_name}'s profile back to Draft so it can be edited?`)) return;
+function reopenProfile(p) {
+  if (dialogBusy.value) return;
+  activeDialog.value = { action: "reopen", profile: p };
+  rejectionReason.value = "";
+  reasonValidation.value = "";
+  dialogError.value = "";
+}
+
+function closeDialog() {
+  if (dialogBusy.value) return;
+  activeDialog.value = null;
+  rejectionReason.value = "";
+  reasonValidation.value = "";
+  dialogError.value = "";
+}
+
+async function confirmDialogAction() {
+  const currentDialog = activeDialog.value;
+  if (!currentDialog || dialogBusy.value) return;
+
+  const reason = rejectionReason.value.trim();
+  if (currentDialog.action === "reject" && !reason) {
+    reasonValidation.value = "Enter a rejection reason before continuing.";
+    return;
+  }
+
+  dialogBusy.value = true;
+  dialogError.value = "";
   error.value = "";
   successMsg.value = "";
   try {
-    await apiRequest(`/api/profiles/review/${p.profile_type}/${p.id}/reopen`, {
-      method: "POST",
-      body: JSON.stringify({ reason: "Reopened by HOD for updates" }),
-    });
-    successMsg.value = `Reopened profile for ${p.full_name}.`;
+    if (currentDialog.action === "reject") {
+      await apiRequest(`/api/profiles/review/${currentDialog.profile.profile_type}/${currentDialog.profile.id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+      successMsg.value = `Rejected profile for ${currentDialog.profile.full_name} and unlocked it for revision.`;
+    } else {
+      await apiRequest(`/api/profiles/review/${currentDialog.profile.profile_type}/${currentDialog.profile.id}/reopen`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Reopened by HOD for updates" }),
+      });
+      successMsg.value = `Reopened profile for ${currentDialog.profile.full_name}.`;
+    }
+    activeDialog.value = null;
+    rejectionReason.value = "";
+    reasonValidation.value = "";
     await loadProfiles();
     await authStore.refreshNotifications();
   } catch (err) {
-    error.value = err.message || "Reopen failed.";
+    const message = err.message || (currentDialog.action === "reject" ? "Rejection failed." : "Reopen failed.");
+    error.value = message;
+    dialogError.value = message;
+  } finally {
+    dialogBusy.value = false;
   }
 }
 

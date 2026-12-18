@@ -58,7 +58,7 @@
                     v-if="canManageBook(b)"
                     type="button"
                     class="btn btn-sm btn-subtle-danger"
-                    @click="deleteBook(b)"
+                    @click="openDeleteDialog(b)"
                   >
                     Delete
                   </button>
@@ -69,6 +69,18 @@
         </table>
       </div>
     </section>
+
+    <ConfirmDialog
+      :open="Boolean(selectedBook)"
+      title="Delete library material?"
+      :description="selectedBook ? `Delete ${selectedBook.title} from the library?` : ''"
+      confirm-label="Delete"
+      :busy="dialogBusy"
+      :error-message="dialogError"
+      danger
+      @confirm="deleteBook"
+      @cancel="closeDeleteDialog"
+    />
 
     <!-- Inline PDF Viewer Modal -->
     <div
@@ -104,6 +116,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import { apiRequest, buildLibraryPdfUrl } from "../services/api.js";
 import { authStore } from "../services/authStore.js";
 
@@ -116,6 +129,9 @@ const loading = ref(true);
 const error = ref("");
 const successMsg = ref("");
 const viewingBook = ref(null);
+const selectedBook = ref(null);
+const dialogBusy = ref(false);
+const dialogError = ref("");
 let searchTimer = null;
 
 function canManageBook(book) {
@@ -154,16 +170,36 @@ function handleKeydown(event) {
   }
 }
 
-async function deleteBook(book) {
-  if (!window.confirm(`Delete "${book.title}" from the library?`)) return;
+function openDeleteDialog(book) {
+  if (dialogBusy.value) return;
+  selectedBook.value = book;
+  dialogError.value = "";
+}
+
+function closeDeleteDialog() {
+  if (dialogBusy.value) return;
+  selectedBook.value = null;
+  dialogError.value = "";
+}
+
+async function deleteBook() {
+  const book = selectedBook.value;
+  if (!book || dialogBusy.value) return;
+  dialogBusy.value = true;
+  dialogError.value = "";
   error.value = "";
   successMsg.value = "";
   try {
     await apiRequest(`/api/library/${book.id}`, { method: "DELETE" });
     successMsg.value = `Removed "${book.title}".`;
+    selectedBook.value = null;
     await loadBooks();
   } catch (err) {
-    error.value = err.message || "Delete failed.";
+    const message = err.message || "Delete failed.";
+    error.value = message;
+    dialogError.value = message;
+  } finally {
+    dialogBusy.value = false;
   }
 }
 

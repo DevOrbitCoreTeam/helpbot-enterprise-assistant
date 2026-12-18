@@ -110,19 +110,38 @@
                 {{ saving ? "Saving..." : "Save Progress" }}
               </button>
             </div>
-            <button type="button" class="btn btn-primary" :disabled="submitting" @click="submitExam">
-              {{ submitting ? "Submitting..." : "Submit Final Examination" }}
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="submitting"
+              @click="submitDialogOpen = true"
+            >
+              Submit Final Examination
             </button>
           </div>
         </div>
       </section>
     </template>
+
+    <ConfirmDialog
+      :open="submitDialogOpen"
+      title="Submit final examination?"
+      description="Your answers will be submitted and cannot be modified afterward."
+      confirm-label="Submit"
+      loading-text="Submitting..."
+      :busy="submitting"
+      :error-message="dialogError"
+      danger
+      @confirm="submitExam"
+      @cancel="closeSubmitDialog"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import { apiRequest } from "../services/api.js";
 import { authStore } from "../services/authStore.js";
 
@@ -134,6 +153,8 @@ const saving = ref(false);
 const submitting = ref(false);
 const error = ref("");
 const successMsg = ref("");
+const submitDialogOpen = ref(false);
+const dialogError = ref("");
 const activeIndex = ref(0);
 const answers = reactive({});
 
@@ -191,8 +212,9 @@ async function saveProgress() {
 }
 
 async function submitExam() {
-  if (!window.confirm("Submit your final examination? You will not be able to modify answers afterward.")) return;
+  if (submitting.value) return;
   submitting.value = true;
+  dialogError.value = "";
   error.value = "";
   successMsg.value = "";
   try {
@@ -201,13 +223,22 @@ async function submitExam() {
       body: JSON.stringify({ answers }),
     });
     successMsg.value = "Examination submitted successfully.";
+    submitDialogOpen.value = false;
     await loadExam();
     await authStore.refreshNotifications();
   } catch (err) {
-    error.value = err.message || "Submission failed.";
+    const message = err.message || "Submission failed.";
+    error.value = message;
+    dialogError.value = message;
   } finally {
     submitting.value = false;
   }
+}
+
+function closeSubmitDialog() {
+  if (submitting.value) return;
+  submitDialogOpen.value = false;
+  dialogError.value = "";
 }
 
 onMounted(loadExam);

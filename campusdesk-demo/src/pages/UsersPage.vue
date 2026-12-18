@@ -83,7 +83,7 @@
                     v-if="u.id !== authStore.user?.id"
                     type="button"
                     class="btn btn-sm btn-subtle-danger"
-                    @click="deleteUser(u)"
+                    @click="openDeleteDialog(u)"
                   >
                     Delete
                   </button>
@@ -94,11 +94,24 @@
         </table>
       </div>
     </section>
+
+    <ConfirmDialog
+      :open="Boolean(selectedUser)"
+      title="Delete user account?"
+      :description="selectedUser ? `Delete ${selectedUser.full_name} (${selectedUser.username})? This action is destructive.` : ''"
+      confirm-label="Delete"
+      :busy="dialogBusy"
+      :error-message="dialogError"
+      danger
+      @confirm="deleteUser"
+      @cancel="closeDeleteDialog"
+    />
   </div>
 </template>
 
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import { apiRequest } from "../services/api.js";
 import { authStore } from "../services/authStore.js";
 
@@ -108,6 +121,9 @@ const roleFilter = ref("");
 const loading = ref(true);
 const error = ref("");
 const successMsg = ref("");
+const selectedUser = ref(null);
+const dialogBusy = ref(false);
+const dialogError = ref("");
 let searchTimer = null;
 
 function profileBadge(st) {
@@ -155,16 +171,36 @@ async function toggleActive(user) {
   }
 }
 
-async function deleteUser(user) {
-  if (!window.confirm(`Delete account "${user.full_name}" (${user.username})?`)) return;
+function openDeleteDialog(user) {
+  if (dialogBusy.value) return;
+  selectedUser.value = user;
+  dialogError.value = "";
+}
+
+function closeDeleteDialog() {
+  if (dialogBusy.value) return;
+  selectedUser.value = null;
+  dialogError.value = "";
+}
+
+async function deleteUser() {
+  const user = selectedUser.value;
+  if (!user || dialogBusy.value) return;
+  dialogBusy.value = true;
+  dialogError.value = "";
   error.value = "";
   successMsg.value = "";
   try {
     await apiRequest(`/api/users/${user.id}`, { method: "DELETE" });
     successMsg.value = `Deleted account "${user.username}".`;
+    selectedUser.value = null;
     await loadUsers();
   } catch (err) {
-    error.value = err.message || "Could not delete account.";
+    const message = err.message || "Could not delete account.";
+    error.value = message;
+    dialogError.value = message;
+  } finally {
+    dialogBusy.value = false;
   }
 }
 

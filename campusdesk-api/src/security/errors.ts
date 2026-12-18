@@ -1,0 +1,91 @@
+import { unwrapResolverError } from "@apollo/server/errors";
+import { GraphQLError, type GraphQLFormattedError } from "graphql";
+
+export type AppErrorCode =
+  | "UNAUTHENTICATED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "BAD_USER_INPUT"
+  | "TOO_MANY_REQUESTS"
+  | "INTERNAL_SERVER_ERROR";
+
+export class AppError extends Error {
+  public readonly code: AppErrorCode;
+  public readonly httpStatus: number;
+
+  constructor(code: AppErrorCode, message: string, httpStatus?: number) {
+    super(message);
+    this.name = "AppError";
+    this.code = code;
+    this.httpStatus = httpStatus ?? defaultStatusForCode(code);
+  }
+}
+
+function defaultStatusForCode(code: AppErrorCode): number {
+  switch (code) {
+    case "UNAUTHENTICATED":
+      return 401;
+    case "FORBIDDEN":
+      return 403;
+    case "NOT_FOUND":
+      return 404;
+    case "CONFLICT":
+      return 409;
+    case "BAD_USER_INPUT":
+      return 400;
+    case "TOO_MANY_REQUESTS":
+      return 429;
+    default:
+      return 500;
+  }
+}
+
+const SAFE_CODES = new Set([
+  "GRAPHQL_VALIDATION_FAILED",
+  "GRAPHQL_PARSE_FAILED",
+  "BAD_USER_INPUT",
+  "UNAUTHENTICATED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "CONFLICT",
+  "TOO_MANY_REQUESTS",
+]);
+
+export function toSafeGraphQLError(
+  formattedError: GraphQLFormattedError,
+  error: unknown
+): GraphQLFormattedError {
+  const unwrapped = unwrapResolverError(error);
+  if (unwrapped instanceof AppError) {
+    return {
+      message: unwrapped.message,
+      locations: formattedError.locations,
+      path: formattedError.path,
+      extensions: {
+        code: unwrapped.code,
+      },
+    };
+  }
+  const code = String(formattedError.extensions?.code ?? "INTERNAL_SERVER_ERROR");
+  if (SAFE_CODES.has(code)) {
+    return {
+      message: formattedError.message,
+      locations: formattedError.locations,
+      path: formattedError.path,
+      extensions: { code },
+    };
+  }
+  if (error instanceof GraphQLError && error.originalError instanceof AppError) {
+    return {
+      message: error.originalError.message,
+      locations: formattedError.locations,
+      path: formattedError.path,
+      extensions: { code: error.originalError.code },
+    };
+  }
+  return {
+    message: "An unexpected internal error occurred.",
+    extensions: { code: "INTERNAL_SERVER_ERROR" },
+  };
+}

@@ -1,0 +1,73 @@
+name: CampusDesk 3-Branch CI & GCP Deployment
+
+on:
+  pull_request:
+    branches: [develop, release-candidate, master]
+  push:
+    branches: [develop, release-candidate, master]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/_reusable-ci.yml
+
+  build-and-deploy:
+    needs: ci
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'master' && 'production' || (github.ref_name == 'release-candidate' && 'rc' || 'dev') }}
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      ENV_NAME: ${{ github.ref_name == 'master' && 'prod' || (github.ref_name == 'release-candidate' && 'rc' || 'dev') }}
+      FRONTEND_HOST: ${{ github.ref_name == 'master' && format('app.{0}', vars.PUBLIC_DOMAIN) || (github.ref_name == 'release-candidate' && format('rc.{0}', vars.PUBLIC_DOMAIN) || format('dev.{0}', vars.PUBLIC_DOMAIN)) }}
+      API_HOST: ${{ github.ref_name == 'master' && format('api.{0}', vars.PUBLIC_DOMAIN) || (github.ref_name == 'release-candidate' && format('rc-api.{0}', vars.PUBLIC_DOMAIN) || format('dev-api.{0}', vars.PUBLIC_DOMAIN)) }}
+      HELPBOT_HOST: ${{ github.ref_name == 'master' && format('helpbot.{0}', vars.PUBLIC_DOMAIN) || (github.ref_name == 'release-candidate' && format('rc-helpbot.{0}', vars.PUBLIC_DOMAIN) || format('dev-helpbot.{0}', vars.PUBLIC_DOMAIN)) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check GCP Workload Identity Federation configuration
+        id: gcp_check
+        run: |
+          if [ -z "${{ vars.GCP_WIF_PROVIDER }}" ] || [ -z "${{ vars.GCP_DEPLOY_SA }}" ] || [ -z "${{ vars.AR_REPO }}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "GCP variables (GCP_WIF_PROVIDER, GCP_DEPLOY_SA, AR_REPO) not yet configured; skipping remote push/deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        if: steps.gcp_check.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - name: Configure Docker for Artifact Registry
+        if: steps.gcp_check.outputs.configured == 'true'
+        run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
+
+      - name: Build & push immutable commit-SHA images
+        if: steps.gcp_check.outputs.configured == 'true'
+        run: |
+          docker build -f infrastructure/Dockerfile.api -t "${{ vars.AR_REPO }}/campusdesk-api:${IMAGE_TAG}" .
+          docker build -f infrastructure/Dockerfile.frontend \
+            --build-arg "VITE_GRAPHQL_URL=https://${API_HOST}/graphql" \
+            --build-arg "VITE_API_BASE_URL=https://${API_HOST}/api" \
+            --build-arg "VITE_HELPBOT_BRIDGE_URL=https://${HELPBOT_HOST}" \
+            -t "${{ vars.AR_REPO }}/campusdesk-frontend:${IMAGE_TAG}" .
+          docker build -f infrastructure/Dockerfile.helpbot -t "${{ vars.AR_REPO }}/helpbot:${IMAGE_TAG}" .
+
+          docker push "${{ vars.AR_REPO }}/campusdesk-api:${IMAGE_TAG}"
+          docker push "${{ vars.AR_REPO }}/campusdesk-frontend:${IMAGE_TAG}"
+          docker push "${{ vars.AR_REPO }}/helpbot:${IMAGE_TAG}"
+
+      - name: Deploy to GCP VM via gcloud compute ssh
+        if: steps.gcp_check.outputs.configured == 'true'
+        run: |
+          gcloud compute ssh "${{ vars.GCP_VM_NAME }}" --zone "${{ vars.GCP_ZONE }}" --command \
+            "cd /opt/campusdesk/${ENV_NAME} && IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml pull && IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml up -d"

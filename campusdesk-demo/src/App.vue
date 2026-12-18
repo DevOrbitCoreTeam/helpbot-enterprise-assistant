@@ -227,24 +227,28 @@
                 <path d="M13.73 21a2 2 0 0 1-3.46 0" />
               </svg>
 
-              <span v-if="authStore.notifications.length" class="notif-count">
-                {{ authStore.notifications.length }}
+              <span v-if="unreadNotifications.length" class="notif-count">
+                {{ unreadNotifications.length }}
               </span>
             </button>
 
             <div v-if="showNotifications" class="header-popover" role="region" aria-label="Notifications">
               <div class="popover-header">
                 <span>Notifications</span>
-                <span class="erp-badge erp-badge-neutral">{{ authStore.notifications.length }}</span>
+                <span class="erp-badge erp-badge-neutral">{{ unreadNotifications.length }}</span>
               </div>
 
-              <div v-if="!authStore.notifications.length" class="popover-empty">
+              <div v-if="notificationError" class="popover-empty" role="alert">
+                {{ notificationError }}
+              </div>
+
+              <div v-if="!unreadNotifications.length" class="popover-empty">
                 You're all caught up. No pending alerts.
               </div>
 
               <ul v-else class="popover-list">
-                <li v-for="n in authStore.notifications" :key="n.id">
-                  <button type="button" class="notif-item-btn" @click="goToNotification(n.route)">
+                <li v-for="n in unreadNotifications" :key="n.id">
+                  <button type="button" class="notif-item-btn" @click="goToNotification(n)">
                     <span class="notif-item-top">
                       <span class="notif-dot" :class="n.severity"></span>
                       <span>{{ n.title }}</span>
@@ -322,6 +326,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { PORTAL_ROUTES } from "./router/index.js";
 import { authStore } from "./services/authStore.js";
+import {
+  getUnreadNotifications,
+  loadReadNotificationKeys,
+  markNotificationRead,
+  reconcileReadNotificationKeys,
+} from "./services/notificationState.js";
 
 import {
   buildSafeHostContext,
@@ -334,6 +344,40 @@ const route = useRoute();
 const router = useRouter();
 
 const showNotifications = ref(false);
+const readNotificationKeys = ref(new Set());
+const notificationError = ref("");
+const unreadNotifications = computed(() =>
+  getUnreadNotifications(authStore.user?.id, readNotificationKeys.value, authStore.notifications)
+);
+
+watch(
+  () => [
+    authStore.user?.id,
+    authStore.initialized,
+    authStore.loading,
+    authStore.notifications,
+  ],
+  ([userId, initialized, loading, notifications]) => {
+    if (userId == null) {
+      readNotificationKeys.value = new Set();
+      return;
+    }
+    if (!initialized || loading) return;
+    try {
+      const storedKeys = loadReadNotificationKeys(localStorage, userId);
+      readNotificationKeys.value = reconcileReadNotificationKeys(
+        localStorage,
+        userId,
+        storedKeys,
+        notifications
+      );
+      notificationError.value = "";
+    } catch (error) {
+      notificationError.value = error.message || "Unable to load notification read status.";
+    }
+  },
+  { immediate: true }
+);
 const showProfileMenu = ref(false);
 const mobileNavOpen = ref(false);
 const headerControlsRef = ref(null);
@@ -465,11 +509,23 @@ function toggleProfileMenu() {
   showNotifications.value = false;
 }
 
-function goToNotification(targetRoute) {
-  showNotifications.value = false;
+function goToNotification(notification) {
+  try {
+    readNotificationKeys.value = markNotificationRead(
+      localStorage,
+      authStore.user?.id,
+      readNotificationKeys.value,
+      notification
+    );
+    notificationError.value = "";
+  } catch (error) {
+    notificationError.value = error.message || "Unable to mark the notification as read.";
+    return;
+  }
 
-  if (targetRoute) {
-    router.push(targetRoute);
+  showNotifications.value = false;
+  if (notification.route) {
+    router.push(notification.route);
   }
 }
 

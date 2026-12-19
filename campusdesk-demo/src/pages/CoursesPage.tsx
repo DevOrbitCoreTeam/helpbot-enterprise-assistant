@@ -1,0 +1,236 @@
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery } from "@apollo/client";
+import {
+  COURSES_QUERY,
+  DELETE_COURSE_MUTATION,
+  REGISTER_FOR_COURSE_MUTATION,
+} from "../graphql/operations";
+import { useAuth } from "../context/AuthContext";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+
+interface CourseRow {
+  id: number;
+  code: string;
+  name: string;
+  departmentName?: string | null;
+  professorName: string;
+  academicYear: string;
+  duration: string;
+  status: string;
+  isRegistered: boolean;
+  registrationStatus?: string | null;
+  progressPercent: number;
+  enrolledCount: number;
+}
+
+export const CoursesPage: React.FC = () => {
+  const { user } = useAuth();
+  const role = user?.role || "student";
+  const canManage = role === "hod" || role === "professor";
+
+  const { data, loading, error: queryError, refetch } = useQuery<{ courses: CourseRow[] }>(
+    COURSES_QUERY
+  );
+  const [registerCourseMutation] = useMutation(REGISTER_FOR_COURSE_MUTATION);
+  const [deleteCourseMutation, { loading: dialogBusy }] = useMutation(DELETE_COURSE_MUTATION);
+
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [selectedCourse, setSelectedCourse] = useState<CourseRow | null>(null);
+  const [dialogError, setDialogError] = useState("");
+
+  const courses = data?.courses ?? [];
+
+  const handleRegister = async (c: CourseRow) => {
+    setError("");
+    setSuccessMsg("");
+    try {
+      await registerCourseMutation({ variables: { courseId: c.id } });
+      setSuccessMsg(`Successfully registered for ${c.code} — ${c.name}.`);
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Registration failed.");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedCourse || dialogBusy) return;
+    setDialogError("");
+    setError("");
+    setSuccessMsg("");
+    try {
+      await deleteCourseMutation({ variables: { id: selectedCourse.id } });
+      setSuccessMsg(`Deleted course ${selectedCourse.code}.`);
+      setSelectedCourse(null);
+      await refetch();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not delete course.";
+      setError(msg);
+      setDialogError(msg);
+    }
+  };
+
+  return (
+    <div>
+      {(error || queryError) && (
+        <div className="notice-box danger" role="alert">
+          {error || queryError?.message}
+        </div>
+      )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
+        </div>
+      )}
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>{role === "student" ? "Course Catalog & Registration" : "Managed Courses"}</h3>
+            <p className="card-subtitle">
+              {role === "student"
+                ? "Browse available courses, register, and complete published Q&A activities."
+                : "View and manage courses, learning material, and student activities."}
+            </p>
+          </div>
+          <div className="toolbar">
+            {canManage && (
+              <Link className="btn btn-primary" to="/courses/new">
+                Add Course
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="loading-state" role="status" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading courses...</span>
+          </div>
+        ) : courses.length === 0 ? (
+          <div className="empty-state">No courses found.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Course Name</th>
+                  <th>Professor</th>
+                  <th>Duration</th>
+                  {role === "student" ? (
+                    <th>Progress</th>
+                  ) : (
+                    <th className="col-numeric">Enrolled</th>
+                  )}
+                  <th>Status</th>
+                  <th className="col-action">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {courses.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <span className="erp-code-pill">{c.code}</span>
+                    </td>
+                    <td>
+                      <div className="cell-primary">{c.name}</div>
+                      <div className="muted text-xs">
+                        {c.departmentName || "General"} · {c.academicYear}
+                      </div>
+                    </td>
+                    <td>{c.professorName}</td>
+                    <td className="cell-nowrap">{c.duration}</td>
+                    {role === "student" ? (
+                      <td className="erp-progress-cell">
+                        {c.isRegistered ? (
+                          <>
+                            <div className="erp-progress-label">
+                              {c.progressPercent}% ({c.registrationStatus})
+                            </div>
+                            <div className="progress-track">
+                              <div
+                                className="progress-fill"
+                                style={{ width: `${c.progressPercent}%` }}
+                              />
+                            </div>
+                          </>
+                        ) : (
+                          <span className="muted text-xs">Not registered</span>
+                        )}
+                      </td>
+                    ) : (
+                      <td className="col-numeric">{c.enrolledCount ?? 0}</td>
+                    )}
+                    <td>
+                      <span
+                        className={`erp-badge ${
+                          c.status === "Published" ? "erp-badge-success" : "erp-badge-neutral"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </td>
+                    <td className="col-action">
+                      <div className="toolbar toolbar-end">
+                        <Link className="btn btn-sm" to={`/courses/${c.id}`}>
+                          View
+                        </Link>
+                        {role === "student" && !c.isRegistered && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => handleRegister(c)}
+                          >
+                            Register
+                          </button>
+                        )}
+                        {canManage && (
+                          <Link className="btn btn-sm" to={`/courses/${c.id}/edit`}>
+                            Edit
+                          </Link>
+                        )}
+                        {canManage && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-subtle-danger"
+                            onClick={() => {
+                              setSelectedCourse(c);
+                              setDialogError("");
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(selectedCourse)}
+        title="Delete course?"
+        description={
+          selectedCourse ? `Delete course ${selectedCourse.code} — ${selectedCourse.name}?` : ""
+        }
+        confirmLabel="Delete"
+        busy={dialogBusy}
+        errorMessage={dialogError}
+        danger
+        onConfirm={handleDelete}
+        onCancel={() => {
+          if (!dialogBusy) {
+            setSelectedCourse(null);
+            setDialogError("");
+          }
+        }}
+      />
+    </div>
+  );
+};

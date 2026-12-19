@@ -9,7 +9,7 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
-
+.codebase
 .venvCD/
 venvCD/
 .venvBOT/

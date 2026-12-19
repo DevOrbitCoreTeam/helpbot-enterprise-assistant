@@ -1,14 +1,16 @@
-name: Release Candidate Build
+name: Release Candidate & Master Build
 
-run-name: "RC Build | ${{ github.event_name == 'pull_request' && format('PR #{0} ({1})', github.event.pull_request.number, github.event.pull_request.head.ref) || format('{0} @ {1}', github.event_name, github.actor) }}"
+run-name: "Build | ${{ github.event_name == 'pull_request' && format('PR #{0} ({1} -> {2})', github.event.pull_request.number, github.event.pull_request.head.ref, github.event.pull_request.base.ref) || format('{0} @ {1} ({2})', github.event_name, github.actor, github.ref_name) }}"
 
 on:
   push:
     branches:
       - release-candidate
+      - master
   pull_request:
     branches:
       - release-candidate
+      - master
     types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
 
@@ -17,7 +19,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: release-candidate-build-${{ github.event.pull_request.number || github.ref }}
+  group: release-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -33,15 +35,16 @@ jobs:
       has_campusdesk_frontend: ${{ steps.scan.outputs.has_campusdesk_frontend }}
       short_sha: ${{ steps.scan.outputs.short_sha }}
       commit_sha: ${{ steps.scan.outputs.commit_sha }}
+      target_branch: ${{ steps.scan.outputs.target_branch }}
 
     steps:
-      - name: Checkout Release Candidate
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'release-candidate' || '' }}
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
       - name: Scan Application Modules
         id: scan
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref || github.ref_name }}
         run: |
           set -Eeuo pipefail
           COMMIT_SHA="$(git rev-parse HEAD)"
@@ -51,60 +54,94 @@ jobs:
           HAS_HB="false"
           HAS_CF="false"
 
-          [[ -d "campusdesk-demo/backend" ]] && HAS_CB="true"
+          [[ -f "campusdesk-api/package.json" ]] && HAS_CB="true"
           [[ -d "helpbot-service" ]] && HAS_HB="true"
           [[ -f "campusdesk-demo/package.json" ]] && HAS_CF="true"
 
           {
             echo "commit_sha=$COMMIT_SHA"
             echo "short_sha=$SHORT_SHA"
+            echo "target_branch=$TARGET_BRANCH"
             echo "has_campusdesk_backend=$HAS_CB"
             echo "has_helpbot_backend=$HAS_HB"
             echo "has_campusdesk_frontend=$HAS_CF"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Target Branch: release-candidate"
+          echo "Target Branch: $TARGET_BRANCH"
           echo "Resolved Commit: $SHORT_SHA ($COMMIT_SHA)"
-          echo "Modules -> CampusDesk Backend: $HAS_CB | HelpBot Backend: $HAS_HB | CampusDesk Frontend: $HAS_CF"
+          echo "Modules -> CampusDesk API: $HAS_CB | HelpBot Backend: $HAS_HB | CampusDesk Frontend: $HAS_CF"
 
   # --------------------------------------------------
-  # 01. CAMPUSDESK BACKEND
+  # 01. CAMPUSDESK API (NODE + PRISMA + MYSQL)
   # --------------------------------------------------
   backend-campusdesk:
-    name: "01 | CampusDesk Backend (Python)"
+    name: "01 | CampusDesk API (Node + Prisma + MySQL)"
     needs: preflight
     if: needs.preflight.outputs.has_campusdesk_backend == 'true'
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_ci_password
+          MYSQL_DATABASE: campusdesk_test
+          MYSQL_USER: campusdesk
+          MYSQL_PASSWORD: campusdesk_ci_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot_ci_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
 
     steps:
-      - name: Checkout Release Candidate
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'release-candidate' || '' }}
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v6
+      - name: Set up Node.js 20 (With NPM Cache)
+        if: hashFiles('campusdesk-api/package-lock.json') != ''
+        uses: actions/setup-node@v4
         with:
-          python-version: "3.11"
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: campusdesk-api/package-lock.json
 
-      - name: Validate Python Sources
+      - name: Set up Node.js 20 (No Lockfile)
+        if: hashFiles('campusdesk-api/package-lock.json') == ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install, Migrate, Build & Test CampusDesk API
+        working-directory: campusdesk-api
+        env:
+          DATABASE_URL: mysql://campusdesk:campusdesk_ci_password@127.0.0.1:3306/campusdesk_test
+          TEST_DATABASE_URL: mysql://campusdesk:campusdesk_ci_password@127.0.0.1:3306/campusdesk_test
         run: |
           set -Eeuo pipefail
-          echo "::group::Compiling CampusDesk Backend Python Modules"
-          cd campusdesk-demo/backend
-          TARGETS=()
-          [[ -d "app" ]] && TARGETS+=("app")
-          [[ -d "scripts" ]] && TARGETS+=("scripts")
-          if [[ "${#TARGETS[@]}" -eq 0 ]]; then
-            TARGETS=(".")
+          echo "::group::Installing CampusDesk API Dependencies"
+          if [[ -f "package-lock.json" ]]; then
+            npm ci
+          else
+            npm install
           fi
-          echo "Validating targets: ${TARGETS[*]}"
-          python -m compileall -q "${TARGETS[@]}"
           echo "::endgroup::"
-          echo "CampusDesk backend syntax validation passed."
+
+          echo "::group::Prisma Generate & Migrate Deploy"
+          npx prisma generate
+          npx prisma migrate deploy
+          echo "::endgroup::"
+
+          echo "::group::Typecheck, Build & Test CampusDesk API"
+          npm run typecheck
+          npm run build
+          npm test
+          echo "::endgroup::"
+          echo "CampusDesk API verification passed."
 
   # --------------------------------------------------
-  # 02. HELPBOT BACKEND
+  # 02. HELPBOT BACKEND (READ-ONLY CHECK)
   # --------------------------------------------------
   backend-helpbot:
     name: "02 | HelpBot Backend (Python + Pytest)"
@@ -113,14 +150,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Release Candidate
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'release-candidate' || '' }}
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
       - name: Set up Python 3.11 (With Pip Cache)
         if: hashFiles('helpbot-service/requirements.txt') != ''
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
@@ -128,7 +163,7 @@ jobs:
 
       - name: Set up Python 3.11 (No Requirements File)
         if: hashFiles('helpbot-service/requirements.txt') == ''
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
@@ -153,7 +188,7 @@ jobs:
 
       - name: Run Backend Tests & Syntax Check
         env:
-          PYTHONPATH: "."
+          PYTHONPATH: "backend:."
         run: |
           set -Eeuo pipefail
           cd helpbot-service
@@ -167,86 +202,78 @@ jobs:
 
           if [[ "$TEST_RC" -eq 5 ]]; then
             echo "::notice::No pytest test cases collected. Validating Python syntax via compileall."
-            "$VENV_PY" -m compileall -q .
+            "$VENV_PY" -m compileall -q backend
           elif [[ "$TEST_RC" -ne 0 ]]; then
             exit "$TEST_RC"
           fi
           echo "HelpBot backend verification passed."
 
   # --------------------------------------------------
-  # 03. CAMPUSDESK FRONTEND
+  # 03. CAMPUSDESK FRONTEND (REACT + VITE + TS)
   # --------------------------------------------------
   frontend-campusdesk:
-    name: "03 | CampusDesk Frontend (Node + Vite)"
+    name: "03 | CampusDesk Frontend (React + Vite)"
     needs: preflight
     if: needs.preflight.outputs.has_campusdesk_frontend == 'true'
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Release Candidate
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'release-candidate' || '' }}
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - name: Set up Node.js 22 (With NPM Cache)
+      - name: Set up Node.js 20 (With NPM Cache)
         if: hashFiles('campusdesk-demo/package-lock.json') != ''
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "20"
           cache: npm
           cache-dependency-path: campusdesk-demo/package-lock.json
 
-      - name: Set up Node.js 22 (No Lockfile)
+      - name: Set up Node.js 20 (No Lockfile)
         if: hashFiles('campusdesk-demo/package-lock.json') == ''
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "20"
 
       - name: Install Frontend Dependencies
+        working-directory: campusdesk-demo
         run: |
           set -Eeuo pipefail
           echo "::group::Installing Frontend Packages"
-          cd campusdesk-demo
           if [[ -f "package-lock.json" ]]; then
-            npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+            npm ci
           else
-            npm install --legacy-peer-deps
+            npm install
           fi
           echo "::endgroup::"
 
-      - name: Build Frontend Bundle
+      - name: Typecheck & Build Frontend Bundle
+        working-directory: campusdesk-demo
         run: |
           set -Eeuo pipefail
-          cd campusdesk-demo
-          HAS_BUILD="$(node -e "const p=require('./package.json'); console.log(Boolean(p.scripts && p.scripts.build))")"
-          if [[ "$HAS_BUILD" == "true" ]]; then
-            echo "::group::Running Frontend Build"
-            npm run build
-            echo "::endgroup::"
-          else
-            echo "::notice::No build script defined in campusdesk-demo/package.json."
-          fi
+          echo "::group::Running TypeScript Typecheck"
+          npm run typecheck
+          echo "::endgroup::"
+
+          echo "::group::Running Frontend Build"
+          npm run build
+          echo "::endgroup::"
 
       - name: Run Frontend Tests
+        working-directory: campusdesk-demo
         env:
           CI: "true"
         run: |
           set -Eeuo pipefail
-          cd campusdesk-demo
-          HAS_TEST="$(node -e "const p=require('./package.json'); const t=(p.scripts && p.scripts.test) || ''; console.log(Boolean(t && !t.includes('no test specified')))")"
-          if [[ "$HAS_TEST" == "true" ]]; then
-            echo "::group::Running Frontend Tests"
-            npm test
-            echo "::endgroup::"
-          else
-            echo "::notice::No executable test script defined in campusdesk-demo/package.json. Skipping."
-          fi
+          echo "::group::Running Frontend Tests"
+          npm test
+          echo "::endgroup::"
 
   # --------------------------------------------------
   # 04. BUILD GATE & VISUAL REPORT
   # --------------------------------------------------
   release-summary:
-    name: "04 | Release Candidate Build Gate"
+    name: "04 | Build Gate & Summary"
     if: always()
     needs:
       - preflight
@@ -258,10 +285,7 @@ jobs:
     steps:
       - name: Publish Visual Build Dashboard & Enforce Gate
         env:
-          ENV_LABEL: "Release Candidate"
-          BRANCH_LABEL: "release-candidate"
-          BRANCH_BADGE: "release--candidate"
-          BRANCH_COLOR: "0969da"
+          BRANCH_LABEL: ${{ needs.preflight.outputs.target_branch || github.ref_name }}
           PREFLIGHT_RES: ${{ needs.preflight.result }}
           CB_RES: ${{ needs.backend-campusdesk.result }}
           HB_RES: ${{ needs.backend-helpbot.result }}
@@ -270,7 +294,7 @@ jobs:
           COMMIT_SHA: ${{ needs.preflight.outputs.commit_sha }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           PR_TITLE: ${{ github.event.pull_request.title || '' }}
-          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref || 'release-candidate' }}
+          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.actor }}
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
@@ -299,6 +323,15 @@ jobs:
             [[ "$1" == "success" || "$1" == "skipped" ]]
           }
 
+          if [[ "$BRANCH_LABEL" == "master" ]]; then
+            ENV_LABEL="Production (master)"
+            BRANCH_COLOR="1f883d"
+          else
+            ENV_LABEL="Release Candidate"
+            BRANCH_COLOR="0969da"
+          fi
+
+          BRANCH_BADGE="${BRANCH_LABEL//-/--}"
           EVENT_BADGE="${EVENT_NAME//_/ }"
           EVENT_BADGE="${EVENT_BADGE//-/--}"
           EVENT_BADGE="${EVENT_BADGE// /%20}"
@@ -324,7 +357,7 @@ jobs:
             echo ""
             echo '```mermaid'
             echo "flowchart LR"
-            echo '    P["00 Preflight"] --> CB["01 CampusDesk Backend"]'
+            echo '    P["00 Preflight"] --> CB["01 CampusDesk API"]'
             echo '    P --> HB["02 HelpBot Backend"]'
             echo '    P --> CF["03 CampusDesk Frontend"]'
             echo '    CB --> G["04 Build Gate"]'
@@ -358,9 +391,9 @@ jobs:
             echo "| Stage | Component | Runtime | Status |"
             echo "|---|---|---|---|"
             echo "| 00 | Workspace Preflight | Git / Runner | $(badge "$PREFLIGHT_RES") |"
-            echo "| 01 | CampusDesk Backend | Python 3.11 | $(badge "$CB_RES") |"
+            echo "| 01 | CampusDesk API | Node.js 20 + Prisma + MySQL 8.0 | $(badge "$CB_RES") |"
             echo "| 02 | HelpBot Backend | Python 3.11 + Pytest | $(badge "$HB_RES") |"
-            echo "| 03 | CampusDesk Frontend | Node.js 22 + Vite | $(badge "$CF_RES") |"
+            echo "| 03 | CampusDesk Frontend | Node.js 20 + React + Vite | $(badge "$CF_RES") |"
             echo ""
             if [[ "$EXIT_CODE" -eq 0 ]]; then
               echo "> [!TIP]"

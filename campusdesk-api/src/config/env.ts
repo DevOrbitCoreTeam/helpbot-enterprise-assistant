@@ -1,0 +1,84 @@
+import path from "node:path";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+export interface AppConfig {
+  nodeEnv: string;
+  isProduction: boolean;
+  port: number;
+  host: string;
+  databaseUrl: string;
+  secretKey: string;
+  sessionTtlHours: number;
+  cookieSecure: boolean;
+  cookieSameSite: "lax" | "strict" | "none";
+  cookieDomain?: string;
+  corsOrigins: string[];
+  tenantId: string;
+  helpbotInternalUrl: string;
+  helpbotPublicBridgeUrl: string;
+  libraryUploadsDir: string;
+  maxPdfMb: number;
+  loginRateLimitMax: number;
+  loginRateLimitWindowMs: number;
+}
+
+const DEFAULT_DEV_SECRET = "campusdesk-local-dev-secret-change-in-production-32chars";
+
+export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
+  const nodeEnv = overrides.nodeEnv ?? process.env.NODE_ENV ?? "development";
+  const isProduction = nodeEnv === "production";
+  const rawSecret = overrides.secretKey ?? process.env.ERP_SECRET_KEY ?? "";
+
+  if (isProduction && (!rawSecret || rawSecret.length < 32 || rawSecret.includes("replace-with"))) {
+    throw new Error("ERP_SECRET_KEY must be set to a strong secret (>= 32 chars) in production.");
+  }
+
+  const secretKey = rawSecret || DEFAULT_DEV_SECRET;
+  const corsRaw = process.env.CORS_ORIGINS ?? "http://127.0.0.1:5173,http://localhost:5173";
+  const corsOrigins =
+    overrides.corsOrigins ??
+    corsRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const sameSiteRaw = (process.env.COOKIE_SAME_SITE ?? "lax").toLowerCase();
+  const cookieSameSite: "lax" | "strict" | "none" =
+    sameSiteRaw === "strict" || sameSiteRaw === "none" ? sameSiteRaw : "lax";
+
+  return {
+    nodeEnv,
+    isProduction,
+    port: overrides.port ?? Number(process.env.PORT ?? 8100),
+    host: overrides.host ?? process.env.HOST ?? "127.0.0.1",
+    databaseUrl: overrides.databaseUrl ?? process.env.DATABASE_URL ?? "",
+    secretKey,
+    sessionTtlHours: overrides.sessionTtlHours ?? Number(process.env.SESSION_TTL_HOURS ?? 12),
+    cookieSecure:
+      overrides.cookieSecure ??
+      (process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === "true" : isProduction),
+    cookieSameSite: overrides.cookieSameSite ?? cookieSameSite,
+    cookieDomain: overrides.cookieDomain ?? (process.env.COOKIE_DOMAIN || undefined),
+    corsOrigins,
+    tenantId: overrides.tenantId ?? process.env.TENANT_ID ?? "campusdesk-dev",
+    helpbotInternalUrl: (
+      overrides.helpbotInternalUrl ??
+      process.env.HELPBOT_INTERNAL_URL ??
+      "http://127.0.0.1:8200"
+    ).replace(/\/+$/, ""),
+    helpbotPublicBridgeUrl: (
+      overrides.helpbotPublicBridgeUrl ??
+      process.env.HELPBOT_PUBLIC_BRIDGE_URL ??
+      "http://127.0.0.1:8100/helpbot"
+    ).replace(/\/+$/, ""),
+    libraryUploadsDir: path.resolve(
+      overrides.libraryUploadsDir ?? process.env.LIBRARY_UPLOADS_DIR ?? "./data/library_pdfs"
+    ),
+    maxPdfMb: overrides.maxPdfMb ?? Number(process.env.MAX_PDF_MB ?? 10),
+    loginRateLimitMax: overrides.loginRateLimitMax ?? Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
+    loginRateLimitWindowMs:
+      overrides.loginRateLimitWindowMs ?? Number(process.env.LOGIN_RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
+  };
+}

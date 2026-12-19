@@ -1,0 +1,51 @@
+# Production / RC / Dev Docker Compose for GCP Compute Engine VM
+# Uses immutable commit-SHA image tags pushed to Artifact Registry.
+# Required env vars (injected via GCP Secret Manager / .env on VM):
+#   AR_REPO, IMAGE_TAG, ENV_NAME (dev|rc|prod), PUBLIC_DOMAIN (<YOUR_DOMAIN.me>),
+#   DATABASE_URL, ALLOWED_ORIGINS, HELPBOT_PUBLIC_BRIDGE_URL, GEMINI_API_KEY
+services:
+  helpbot:
+    image: ${AR_REPO}/helpbot:${IMAGE_TAG}
+    restart: always
+    networks:
+      - campusdesk_internal
+    expose:
+      - "8200"
+    environment:
+      HELPBOT_PORT: "8200"
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+
+  campusdesk-api:
+    image: ${AR_REPO}/campusdesk-api:${IMAGE_TAG}
+    restart: always
+    networks:
+      - campusdesk_internal
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-4000}:4000"
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: ${DATABASE_URL}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      SESSION_COOKIE_SECURE: "true"
+      SESSION_COOKIE_SAMESITE: "lax"
+      HELPBOT_INTERNAL_URL: http://helpbot:8200
+      HELPBOT_PUBLIC_BRIDGE_URL: ${HELPBOT_PUBLIC_BRIDGE_URL}
+      LIBRARY_UPLOADS_DIR: /app/uploads/library_pdfs
+    volumes:
+      - library_uploads:/app/uploads/library_pdfs
+
+  campusdesk-frontend:
+    image: ${AR_REPO}/campusdesk-frontend:${IMAGE_TAG}
+    restart: always
+    networks:
+      - campusdesk_internal
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-8080}:8080"
+
+networks:
+  campusdesk_internal:
+    driver: bridge
+
+volumes:
+  library_uploads:

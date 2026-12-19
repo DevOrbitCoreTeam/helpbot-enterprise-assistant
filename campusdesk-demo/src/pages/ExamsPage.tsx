@@ -1,19 +1,18 @@
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { ColumnDef } from "@tanstack/react-table";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useAuth } from "../context/AuthContext";
 import { DELETE_EXAM_MUTATION, EXAMS_QUERY } from "../graphql/operations";
-import { DataGrid } from "../components/DataGrid";
-import { StatusChip } from "../components/StatusChip";
-import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface ExamRow {
   id: number;
-  courseCode: string;
-  courseName: string;
   title: string;
+  courseCode: string;
+  professorName: string;
   durationMinutes: number;
+  startAt?: string | null;
+  endAt?: string | null;
   isPublished: boolean;
   resultsPublished: boolean;
   questionCount: number;
@@ -25,148 +24,210 @@ interface ExamRow {
 
 export const ExamsPage: React.FC = () => {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const { data, loading, error, refetch } = useQuery<{ exams: ExamRow[] }>(EXAMS_QUERY);
-  const [deleteExam] = useMutation(DELETE_EXAM_MUTATION);
-  const [deleteTarget, setDeleteTarget] = useState<ExamRow | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const role = user?.role || "student";
+  const canManage = role === "hod" || role === "professor";
 
-  const canManage = user?.role === "hod" || user?.role === "professor";
+  const { data, loading, error: loadError, refetch } = useQuery(EXAMS_QUERY, {
+    fetchPolicy: "network-only",
+  });
+  const [deleteExamMutation] = useMutation(DELETE_EXAM_MUTATION);
 
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    await deleteExam({ variables: { id: deleteTarget.id } });
-    setDeleteTarget(null);
-    await refetch();
-    setNotice("Examination deleted.");
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [selectedExam, setSelectedExam] = useState<ExamRow | null>(null);
+  const [dialogBusy, setDialogBusy] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+
+  const exams: ExamRow[] = data?.exams ?? [];
+  const activeError = error || loadError?.message || "";
+
+  const openDeleteDialog = (exam: ExamRow) => {
+    if (dialogBusy) return;
+    setSelectedExam(exam);
+    setDialogError("");
   };
 
-  const columns = useMemo<ColumnDef<ExamRow, unknown>[]>(
-    () => [
-      { accessorKey: "courseCode", header: "Course" },
-      { accessorKey: "title", header: "Exam Title" },
-      {
-        accessorKey: "durationMinutes",
-        header: "Duration",
-        cell: ({ getValue }) => `${getValue()} min`,
-      },
-      { accessorKey: "questionCount", header: "Questions" },
-      {
-        id: "status",
-        header: "Status",
-        accessorFn: (row) =>
-          user?.role === "student"
-            ? row.attemptStatus || (row.isPublished ? "Published" : "Draft")
-            : row.isPublished
-              ? "Published"
-              : "Draft",
-        cell: ({ getValue }) => <StatusChip status={String(getValue())} />,
-      },
-      ...(user?.role === "student"
-        ? [
-            {
-              id: "score",
-              header: "Result",
-              accessorFn: (row: ExamRow) =>
-                row.resultsPublished && row.totalScore !== null && row.totalScore !== undefined
-                  ? `${row.totalScore} / ${row.maxScore}`
-                  : "Pending",
-            } as ColumnDef<ExamRow, unknown>,
-          ]
-        : [
-            {
-              accessorKey: "attemptCount",
-              header: "Attempts",
-            } as ColumnDef<ExamRow, unknown>,
-          ]),
-      {
-        id: "actions",
-        header: "Actions",
-        enableSorting: false,
-        enableColumnFilter: false,
-        cell: ({ row }) => (
-          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-            {user?.role === "student" && (
-              <button
-                type="button"
-                className="cd-btn cd-btn-primary cd-btn-sm"
-                onClick={() => navigate(`/exams/${row.original.id}/attempt`)}
-              >
-                {row.original.attemptStatus === "Submitted" ||
-                row.original.attemptStatus === "Evaluated"
-                  ? "View Attempt"
-                  : "Take Exam"}
-              </button>
-            )}
-            {canManage && (
-              <>
-                <button
-                  type="button"
-                  className="cd-btn cd-btn-primary cd-btn-sm"
-                  onClick={() => navigate(`/exams/${row.original.id}/evaluate`)}
-                >
-                  Evaluate
-                </button>
-                <button
-                  type="button"
-                  className="cd-btn cd-btn-secondary cd-btn-sm"
-                  onClick={() => navigate(`/exams/${row.original.id}/edit`)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="cd-btn cd-btn-danger cd-btn-sm"
-                  onClick={() => setDeleteTarget(row.original)}
-                >
-                  Delete
-                </button>
-              </>
-            )}
-          </div>
-        ),
-      },
-    ],
-    [canManage, navigate, user?.role]
-  );
+  const closeDeleteDialog = () => {
+    if (dialogBusy) return;
+    setSelectedExam(null);
+    setDialogError("");
+  };
+
+  const handleDeleteExam = async () => {
+    if (!selectedExam || dialogBusy) return;
+    setDialogBusy(true);
+    setDialogError("");
+    setError("");
+    setSuccessMsg("");
+    try {
+      await deleteExamMutation({ variables: { id: selectedExam.id } });
+      setSuccessMsg(`Deleted "${selectedExam.title}".`);
+      setSelectedExam(null);
+      await refetch();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not delete examination.";
+      setError(message);
+      setDialogError(message);
+    } finally {
+      setDialogBusy(false);
+    }
+  };
 
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>Examinations</h1>
-          <p className="cd-page-subtitle">Exam schedules, student attempts, evaluation, and result publication</p>
+    <div>
+      {activeError && (
+        <div className="notice-box danger" role="alert">
+          {activeError}
         </div>
-        {canManage && (
-          <button
-            type="button"
-            className="cd-btn cd-btn-primary"
-            onClick={() => navigate("/exams/new")}
-          >
-            + Create Exam
-          </button>
+      )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
+        </div>
+      )}
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>
+              {role === "student" ? "My Online Examinations" : "Online Examination Management"}
+            </h3>
+            <p className="card-subtitle">
+              {role === "student"
+                ? "Start eligible exams, submit answers, and view released results."
+                : "Create, publish, evaluate short-answer responses, and release student results."}
+            </p>
+          </div>
+          {canManage && (
+            <Link className="btn btn-primary" to="/exams/new">
+              Create Examination
+            </Link>
+          )}
+        </div>
+
+        {loading && !exams.length ? (
+          <div className="loading-state" role="status" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading examinations...</span>
+          </div>
+        ) : !exams.length ? (
+          <div className="empty-state">No examinations found.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Examination</th>
+                  <th>Course</th>
+                  <th>Duration</th>
+                  <th>Availability Window</th>
+                  {role === "student" ? <th>Status / Score</th> : <th>Published / Attempts</th>}
+                  <th className="col-action">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exams.map((e) => (
+                  <tr key={e.id}>
+                    <td>
+                      <div className="cell-primary">{e.title}</div>
+                      <div className="muted text-xs">
+                        {e.questionCount} questions · {e.professorName}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="erp-code-pill">{e.courseCode}</span>
+                    </td>
+                    <td className="cell-nowrap">{e.durationMinutes} min</td>
+                    <td className="cell-nowrap text-xs">
+                      <div>{(e.startAt || "").slice(0, 16).replace("T", " ")}</div>
+                      <div className="muted text-xs">
+                        to {(e.endAt || "").slice(0, 16).replace("T", " ")}
+                      </div>
+                    </td>
+                    {role === "student" ? (
+                      <td>
+                        {!e.attemptStatus ? (
+                          <span className="erp-badge erp-badge-info">Not Started</span>
+                        ) : e.attemptStatus === "InProgress" ? (
+                          <span className="erp-badge erp-badge-warning">In Progress</span>
+                        ) : e.resultsPublished ? (
+                          <span className="erp-badge erp-badge-success">
+                            Score: {e.totalScore} / {e.maxScore}
+                          </span>
+                        ) : (
+                          <span className="erp-badge erp-badge-neutral">
+                            Submitted (Pending Release)
+                          </span>
+                        )}
+                      </td>
+                    ) : (
+                      <td>
+                        <span
+                          className={`erp-badge ${
+                            e.isPublished ? "erp-badge-success" : "erp-badge-neutral"
+                          }`}
+                        >
+                          {e.isPublished ? "Published" : "Draft"}
+                        </span>
+                        <span className="muted text-xs erp-inline-meta">
+                          {e.attemptCount} attempts
+                        </span>
+                      </td>
+                    )}
+                    <td className="col-action">
+                      <div className="toolbar toolbar-end">
+                        {role === "student" ? (
+                          <Link
+                            className={`btn btn-sm ${
+                              !e.attemptStatus || e.attemptStatus === "InProgress"
+                                ? "btn-primary"
+                                : ""
+                            }`}
+                            to={`/exams/${e.id}/attempt`}
+                          >
+                            {!e.attemptStatus
+                              ? "Start Exam"
+                              : e.attemptStatus === "InProgress"
+                                ? "Resume"
+                                : "View"}
+                          </Link>
+                        ) : (
+                          <>
+                            <Link className="btn btn-sm btn-primary" to={`/exams/${e.id}/evaluate`}>
+                              Evaluate
+                            </Link>
+                            <Link className="btn btn-sm" to={`/exams/${e.id}/edit`}>
+                              Edit
+                            </Link>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-subtle-danger"
+                              onClick={() => openDeleteDialog(e)}
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
-
-      {notice && <div className="cd-alert cd-alert-info">{notice}</div>}
-
-      <DataGrid
-        data={data?.exams ?? []}
-        columns={columns}
-        loading={loading}
-        error={error?.message ?? null}
-        searchPlaceholder="Search exams by course or title..."
-        exportFilename="campusdesk-exams.csv"
-      />
+      </section>
 
       <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="Delete Examination"
-        message={`Delete "${deleteTarget?.title}"?`}
-        confirmLabel="Delete Exam"
+        open={Boolean(selectedExam)}
+        title="Delete examination?"
+        description={selectedExam ? `Delete examination ${selectedExam.title}?` : ""}
+        confirmLabel="Delete"
+        busy={dialogBusy}
+        errorMessage={dialogError}
         danger
-        onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteExam}
+        onCancel={closeDeleteDialog}
       />
     </div>
   );

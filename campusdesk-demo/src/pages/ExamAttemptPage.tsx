@@ -1,199 +1,352 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   EXAM_DETAIL_QUERY,
+  NOTIFICATIONS_QUERY,
   SAVE_EXAM_PROGRESS_MUTATION,
   START_EXAM_ATTEMPT_MUTATION,
   SUBMIT_EXAM_ATTEMPT_MUTATION,
 } from "../graphql/operations";
-import { StatusChip } from "../components/StatusChip";
+
+interface ExamQuestion {
+  id: number;
+  questionType: string;
+  prompt: string;
+  options: string[];
+  marks: number;
+}
+
+interface ExamAnswer {
+  id: number;
+  questionId: number;
+  answerText: string;
+  marksAwarded?: number | null;
+  feedback?: string | null;
+}
 
 export const ExamAttemptPage: React.FC = () => {
   const { id } = useParams();
   const examId = Number(id);
-  const navigate = useNavigate();
 
-  const { data, loading, error, refetch } = useQuery(EXAM_DETAIL_QUERY, {
+  const { data, loading, error: loadError, refetch } = useQuery(EXAM_DETAIL_QUERY, {
     variables: { id: examId },
     skip: !examId,
+    fetchPolicy: "network-only",
   });
 
-  const [startAttempt, { loading: starting }] = useMutation(START_EXAM_ATTEMPT_MUTATION);
-  const [saveProgress, { loading: saving }] = useMutation(SAVE_EXAM_PROGRESS_MUTATION);
-  const [submitAttempt, { loading: submitting }] = useMutation(SUBMIT_EXAM_ATTEMPT_MUTATION);
+  const [startAttemptMutation] = useMutation(START_EXAM_ATTEMPT_MUTATION);
+  const [saveProgressMutation] = useMutation(SAVE_EXAM_PROGRESS_MUTATION);
+  const [submitAttemptMutation] = useMutation(SUBMIT_EXAM_ATTEMPT_MUTATION);
 
+  const [starting, setStarting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
 
   const exam = data?.exam;
-  const attempt = exam?.myAttempt;
+  const questions: ExamQuestion[] = exam?.questions ?? [];
+  const currentQuestion = questions[activeIndex] || null;
+  const activeError = error || loadError?.message || "";
 
   useEffect(() => {
-    if (!attempt?.answers) return;
-    const map: Record<number, string> = {};
-    for (const a of attempt.answers) {
-      map[a.questionId] = a.answerText || "";
+    if (!exam) return;
+    const nextAnswers: Record<number, string> = {};
+    for (const q of exam.questions || []) {
+      const saved = (exam.myAttempt?.answers || []).find(
+        (a: ExamAnswer) => a.questionId === q.id
+      );
+      nextAnswers[q.id] = saved ? saved.answerText : "";
     }
-    setAnswers(map);
-  }, [attempt]);
+    setAnswers(nextAnswers);
+  }, [exam]);
+
+  const findAnswer = (qid: number): ExamAnswer | undefined =>
+    (exam?.myAttempt?.answers || []).find((a: ExamAnswer) => a.questionId === qid);
 
   const toAnswerInputs = () =>
-    (exam?.questions ?? []).map((q: { id: number }) => ({
+    questions.map((q) => ({
       questionId: q.id,
       answerText: answers[q.id] || "",
     }));
 
-  const handleStart = async () => {
-    setNotice(null);
-    await startAttempt({ variables: { examId } });
-    await refetch();
+  const startAttempt = async () => {
+    setStarting(true);
+    setError("");
+    try {
+      await startAttemptMutation({ variables: { examId } });
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start examination.");
+    } finally {
+      setStarting(false);
+    }
   };
 
-  const handleSave = async () => {
-    setNotice(null);
-    await saveProgress({ variables: { examId, answers: toAnswerInputs() } });
-    setNotice("Progress saved.");
+  const saveProgress = async () => {
+    setSaving(true);
+    setError("");
+    setSuccessMsg("");
+    try {
+      await saveProgressMutation({
+        variables: { examId, answers: toAnswerInputs() },
+      });
+      setSuccessMsg("Examination progress saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save progress.");
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleSubmit = async () => {
-    setNotice(null);
-    await submitAttempt({ variables: { examId, answers: toAnswerInputs() } });
-    await refetch();
-    setNotice("Exam submitted.");
+  const submitExam = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setDialogError("");
+    setError("");
+    setSuccessMsg("");
+    try {
+      await submitAttemptMutation({
+        variables: { examId, answers: toAnswerInputs() },
+        refetchQueries: [{ query: NOTIFICATIONS_QUERY }],
+      });
+      setSuccessMsg("Examination submitted successfully.");
+      setSubmitDialogOpen(false);
+      await refetch();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Submission failed.";
+      setError(message);
+      setDialogError(message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  if (loading && !exam) {
-    return (
-      <div className="cd-page">
-        <div className="cd-card">Loading exam...</div>
-      </div>
-    );
-  }
-
-  if (error || !exam) {
-    return (
-      <div className="cd-page">
-        <div className="cd-alert cd-alert-danger">{error?.message || "Exam not found."}</div>
-      </div>
-    );
-  }
-
-  const isLocked = attempt?.status === "Submitted" || attempt?.status === "Evaluated";
+  const closeSubmitDialog = () => {
+    if (submitting) return;
+    setSubmitDialogOpen(false);
+    setDialogError("");
+  };
 
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>{exam.title}</h1>
-          <p className="cd-page-subtitle">
-            {exam.courseCode} — {exam.courseName} · {exam.durationMinutes} minutes
-          </p>
-        </div>
-        <button
-          type="button"
-          className="cd-btn cd-btn-secondary"
-          onClick={() => navigate("/exams")}
-        >
-          Back to Exams
-        </button>
-      </div>
-
-      {notice && <div className="cd-alert cd-alert-info">{notice}</div>}
-
-      {!attempt ? (
-        <div className="cd-card">
-          <p>{exam.instructions || "Click Start Exam when you are ready."}</p>
-          <button
-            type="button"
-            className="cd-btn cd-btn-primary"
-            onClick={handleStart}
-            disabled={starting}
-          >
-            {starting ? "Starting..." : "Start Exam Attempt"}
-          </button>
-        </div>
-      ) : (
-        <div className="cd-card cd-form">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <strong>Attempt Status:</strong> <StatusChip status={attempt.status} />
-            </div>
-            {exam.resultsPublished && attempt.totalScore !== null && (
-              <div>
-                <strong>
-                  Published Score: {attempt.totalScore} / {attempt.maxScore}
-                </strong>
-              </div>
-            )}
-          </div>
-
-          {exam.questions.map(
-            (
-              q: {
-                id: number;
-                questionType: string;
-                prompt: string;
-                options: string[];
-                marks: number;
-              },
-              idx: number
-            ) => (
-              <div key={q.id} className="cd-sub-card">
-                <div style={{ fontWeight: 600, marginBottom: "0.45rem" }}>
-                  Q{idx + 1}. {q.prompt} ({q.marks} marks)
-                </div>
-                {q.questionType === "mcq" || q.questionType === "true_false" ? (
-                  <div style={{ display: "grid", gap: "0.35rem" }}>
-                    {(q.options.length ? q.options : ["True", "False"]).map((opt) => (
-                      <label key={opt} style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                        <input
-                          type="radio"
-                          name={`q-${q.id}`}
-                          value={opt}
-                          disabled={isLocked}
-                          checked={(answers[q.id] || "") === opt}
-                          onChange={() => setAnswers({ ...answers, [q.id]: opt })}
-                        />
-                        <span>{opt}</span>
-                      </label>
-                    ))}
-                  </div>
-                ) : (
-                  <textarea
-                    rows={3}
-                    disabled={isLocked}
-                    value={answers[q.id] || ""}
-                    onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
-                    placeholder="Write your answer..."
-                  />
-                )}
-              </div>
-            )
-          )}
-
-          {!isLocked && (
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <button
-                type="button"
-                className="cd-btn cd-btn-secondary"
-                onClick={handleSave}
-                disabled={saving}
-              >
-                {saving ? "Saving..." : "Save Progress"}
-              </button>
-              <button
-                type="button"
-                className="cd-btn cd-btn-primary"
-                onClick={handleSubmit}
-                disabled={submitting}
-              >
-                {submitting ? "Submitting..." : "Submit Exam"}
-              </button>
-            </div>
-          )}
+    <div>
+      {activeError && (
+        <div className="notice-box danger" role="alert">
+          {activeError}
         </div>
       )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
+        </div>
+      )}
+      {loading && !exam ? (
+        <div className="loading-state" role="status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span>Loading examination session...</span>
+        </div>
+      ) : exam ? (
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h3>
+                <span className="erp-code-pill">{exam.courseCode}</span> {exam.title}
+              </h3>
+              <p className="card-subtitle">
+                Duration: {exam.durationMinutes} min · {questions.length} Questions
+              </p>
+            </div>
+            <Link className="btn btn-sm" to="/exams">
+              Back to Exams
+            </Link>
+          </div>
+
+          {exam.instructions && <p className="notice-box">{exam.instructions}</p>}
+
+          {!exam.myAttempt ? (
+            <div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={starting}
+                onClick={startAttempt}
+              >
+                {starting ? "Starting..." : "Start Examination Attempt"}
+              </button>
+            </div>
+          ) : exam.myAttempt.status !== "InProgress" ? (
+            <div>
+              <div className="notice-box success" role="status">
+                <strong>Attempt Submitted:</strong> Status is{" "}
+                <strong>{exam.myAttempt.status}</strong>.{" "}
+                {exam.resultsPublished ? (
+                  <>
+                    Final Score:{" "}
+                    <strong>
+                      {exam.myAttempt.totalScore} / {exam.myAttempt.maxScore}
+                    </strong>
+                    .
+                  </>
+                ) : (
+                  <>Results will appear here once released by your professor.</>
+                )}
+              </div>
+
+              {exam.resultsPublished && (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Question</th>
+                        <th>Your Answer</th>
+                        <th className="col-numeric">Marks</th>
+                        <th>Feedback</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {questions.map((q) => {
+                        const ans = findAnswer(q.id);
+                        return (
+                          <tr key={q.id}>
+                            <td>{q.prompt}</td>
+                            <td>{ans?.answerText || "—"}</td>
+                            <td className="col-numeric">
+                              {ans?.marksAwarded ?? 0} / {q.marks}
+                            </td>
+                            <td>{ans?.feedback || "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div>
+              <div className="toolbar erp-q-nav" role="navigation" aria-label="Question navigator">
+                {questions.map((q, idx) => (
+                  <button
+                    key={q.id}
+                    type="button"
+                    className={`btn btn-sm ${idx === activeIndex ? "btn-primary" : ""}`}
+                    onClick={() => setActiveIndex(idx)}
+                  >
+                    Q{idx + 1} {answers[q.id] ? "✓" : ""}
+                  </button>
+                ))}
+              </div>
+
+              {currentQuestion && (
+                <div className="card-subtle">
+                  <div className="card-header">
+                    <strong>
+                      Question {activeIndex + 1} of {questions.length}
+                    </strong>
+                    <span className="erp-badge erp-badge-info">
+                      {currentQuestion.marks} Marks
+                    </span>
+                  </div>
+                  <p className="erp-question-prompt">{currentQuestion.prompt}</p>
+
+                  {currentQuestion.questionType === "mcq" ||
+                  currentQuestion.questionType === "true_false" ? (
+                    <div>
+                      {(currentQuestion.options?.length
+                        ? currentQuestion.options
+                        : ["True", "False"]
+                      ).map((opt) => (
+                        <label
+                          key={opt}
+                          className={`exam-option-card ${
+                            answers[currentQuestion.id] === opt ? "is-selected" : ""
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`q-${currentQuestion.id}`}
+                            value={opt}
+                            checked={answers[currentQuestion.id] === opt}
+                            onChange={() =>
+                              setAnswers((prev) => ({ ...prev, [currentQuestion.id]: opt }))
+                            }
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <div>
+                      <textarea
+                        value={answers[currentQuestion.id] || ""}
+                        onChange={(e) =>
+                          setAnswers((prev) => ({
+                            ...prev,
+                            [currentQuestion.id]: e.target.value,
+                          }))
+                        }
+                        className="erp-textarea"
+                        placeholder="Write your short answer here..."
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="erp-form-actions erp-form-actions-between">
+                <div className="toolbar">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={activeIndex === 0}
+                    onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={activeIndex >= questions.length - 1}
+                    onClick={() => setActiveIndex((i) => Math.min(questions.length - 1, i + 1))}
+                  >
+                    Next
+                  </button>
+                  <button type="button" className="btn" disabled={saving} onClick={saveProgress}>
+                    {saving ? "Saving..." : "Save Progress"}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={submitting}
+                  onClick={() => setSubmitDialogOpen(true)}
+                >
+                  Submit Final Examination
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      <ConfirmDialog
+        open={submitDialogOpen}
+        title="Submit final examination?"
+        description="Your answers will be submitted and cannot be modified afterward."
+        confirmLabel="Submit"
+        loadingText="Submitting..."
+        busy={submitting}
+        errorMessage={dialogError}
+        danger
+        onConfirm={submitExam}
+        onCancel={closeSubmitDialog}
+      />
     </div>
   );
 };

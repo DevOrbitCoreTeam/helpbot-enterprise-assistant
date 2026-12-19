@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY helpbot-service/ ./helpbot-service/
 WORKDIR /app/helpbot-service
+ENV PYTHONPATH=/app/helpbot-service/backend
 
 EXPOSE 8200
 HEALTHCHECK --interval=25s --timeout=5s --start-period=20s --retries=3 \

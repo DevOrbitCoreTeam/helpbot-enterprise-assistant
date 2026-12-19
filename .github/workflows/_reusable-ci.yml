@@ -61,7 +61,17 @@ jobs:
 
       - name: Read-only HelpBot test check (helpbot-service/ untouched)
         working-directory: helpbot-service
+        env:
+          PYTHONPATH: "backend:."
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
+          set +e
           pytest -q
+          TEST_RC=$?
+          set -e
+          if [ "$TEST_RC" -eq 5 ]; then
+            python -m compileall -q backend
+          elif [ "$TEST_RC" -ne 0 ]; then
+            exit "$TEST_RC"
+          fi

@@ -1,187 +1,283 @@
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { ColumnDef } from "@tanstack/react-table";
-import { useAuth } from "../context/AuthContext";
-import { fetchLibraryPdfBlobUrl } from "../graphql/client";
 import { DELETE_LIBRARY_BOOK_MUTATION, LIBRARY_BOOKS_QUERY } from "../graphql/operations";
-import { DataGrid } from "../components/DataGrid";
+import { fetchLibraryPdfBlobUrl } from "../graphql/client";
+import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
-interface BookRow {
+interface LibraryBookRow {
   id: number;
   title: string;
-  description: string;
+  description?: string | null;
   subject: string;
   fileName: string;
-  fileSizeBytes: number;
+  uploadedBy: number;
   uploadedByName: string;
+  createdAt: string;
 }
 
 export const LibraryPage: React.FC = () => {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const { data, loading, error, refetch } = useQuery<{ libraryBooks: BookRow[] }>(
-    LIBRARY_BOOKS_QUERY
-  );
-  const [deleteBook] = useMutation(DELETE_LIBRARY_BOOK_MUTATION);
-  const [deleteTarget, setDeleteTarget] = useState<BookRow | null>(null);
-  const [preview, setPreview] = useState<{ title: string; url: string } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const role = user?.role || "student";
+  const canManage = role === "hod" || role === "professor";
 
-  const canManage = user?.role === "hod" || user?.role === "professor";
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [viewingBook, setViewingBook] = useState<LibraryBookRow | null>(null);
+  const [viewerBlobUrl, setViewerBlobUrl] = useState<string | null>(null);
+  const [selectedBook, setSelectedBook] = useState<LibraryBookRow | null>(null);
+  const [dialogError, setDialogError] = useState("");
 
-  const handleOpenInline = async (book: BookRow) => {
-    setNotice(null);
+  const { data, loading, error: queryError, refetch } = useQuery<{
+    libraryBooks: LibraryBookRow[];
+  }>(LIBRARY_BOOKS_QUERY, {
+    variables: { search: search.trim() || undefined },
+  });
+
+  const [deleteBookMutation, { loading: dialogBusy }] = useMutation(DELETE_LIBRARY_BOOK_MUTATION);
+
+  const books = data?.libraryBooks ?? [];
+
+  const canManageBook = (b: LibraryBookRow) => {
+    if (role === "hod") return true;
+    if (role === "professor") return b.uploadedBy === user?.id;
+    return false;
+  };
+
+  useEffect(() => {
+    const handleKeydown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && viewingBook) {
+        closeViewer();
+      }
+    };
+    document.addEventListener("keydown", handleKeydown);
+    return () => document.removeEventListener("keydown", handleKeydown);
+  }, [viewingBook]);
+
+  const closeViewer = () => {
+    if (viewerBlobUrl) {
+      URL.revokeObjectURL(viewerBlobUrl);
+    }
+    setViewerBlobUrl(null);
+    setViewingBook(null);
+  };
+
+  const openViewer = async (book: LibraryBookRow) => {
+    setError("");
     try {
       const url = await fetchLibraryPdfBlobUrl(book.id, false);
-      setPreview({ title: book.title, url });
+      setViewerBlobUrl(url);
+      setViewingBook(book);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load PDF.");
+      setError(err instanceof Error ? err.message : "Unable to load PDF.");
     }
   };
 
-  const handleDownload = async (book: BookRow) => {
-    setNotice(null);
+  const handleDownload = async (book: LibraryBookRow) => {
+    setError("");
     try {
       const url = await fetchLibraryPdfBlobUrl(book.id, true);
       const a = document.createElement("a");
       a.href = url;
       a.download = book.fileName || `${book.title}.pdf`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not download PDF.");
+      setError(err instanceof Error ? err.message : "Unable to download PDF.");
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    await deleteBook({ variables: { id: deleteTarget.id } });
-    setDeleteTarget(null);
-    await refetch();
-    setNotice("Library resource deleted.");
+  const handleDeleteBook = async () => {
+    if (!selectedBook || dialogBusy) return;
+    setDialogError("");
+    setError("");
+    setSuccessMsg("");
+    try {
+      await deleteBookMutation({ variables: { id: selectedBook.id } });
+      setSuccessMsg(`Removed "${selectedBook.title}".`);
+      setSelectedBook(null);
+      await refetch();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Delete failed.";
+      setError(msg);
+      setDialogError(msg);
+    }
   };
 
-  const columns = useMemo<ColumnDef<BookRow, unknown>[]>(
-    () => [
-      { accessorKey: "title", header: "Title" },
-      { accessorKey: "subject", header: "Subject" },
-      { accessorKey: "uploadedByName", header: "Uploaded By" },
-      {
-        accessorKey: "fileSizeBytes",
-        header: "Size",
-        cell: ({ getValue }) => `${Math.max(1, Math.round(Number(getValue()) / 1024))} KB`,
-      },
-      {
-        id: "actions",
-        header: "Actions",
-        enableSorting: false,
-        enableColumnFilter: false,
-        cell: ({ row }) => (
-          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="cd-btn cd-btn-primary cd-btn-sm"
-              onClick={() => handleOpenInline(row.original)}
-            >
-              Read PDF
-            </button>
-            <button
-              type="button"
-              className="cd-btn cd-btn-secondary cd-btn-sm"
-              onClick={() => handleDownload(row.original)}
-            >
-              Download
-            </button>
-            {canManage && (
-              <>
-                <button
-                  type="button"
-                  className="cd-btn cd-btn-secondary cd-btn-sm"
-                  onClick={() => navigate(`/library/${row.original.id}/edit`)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="cd-btn cd-btn-danger cd-btn-sm"
-                  onClick={() => setDeleteTarget(row.original)}
-                >
-                  Delete
-                </button>
-              </>
-            )}
-          </div>
-        ),
-      },
-    ],
-    [canManage, navigate]
-  );
-
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>Digital Library</h1>
-          <p className="cd-page-subtitle">Academic reference PDFs served securely inside a single tab</p>
+    <div>
+      {(error || queryError) && (
+        <div className="notice-box danger" role="alert">
+          {error || queryError?.message}
         </div>
-        {canManage && (
-          <button
-            type="button"
-            className="cd-btn cd-btn-primary"
-            onClick={() => navigate("/library/upload")}
-          >
-            + Upload PDF
-          </button>
-        )}
-      </div>
-
-      {notice && <div className="cd-alert cd-alert-info">{notice}</div>}
-
-      <DataGrid
-        data={data?.libraryBooks ?? []}
-        columns={columns}
-        loading={loading}
-        error={error?.message ?? null}
-        searchPlaceholder="Search library by title or subject..."
-        exportFilename="campusdesk-library.csv"
-      />
-
-      {preview && (
-        <div className="cd-modal-backdrop" role="dialog" aria-modal="true">
-          <div className="cd-modal-card" style={{ maxWidth: "860px", width: "92vw" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.75rem" }}>
-              <h3 style={{ margin: 0 }}>{preview.title}</h3>
-              <button
-                type="button"
-                className="cd-btn cd-btn-secondary cd-btn-sm"
-                onClick={() => {
-                  URL.revokeObjectURL(preview.url);
-                  setPreview(null);
-                }}
-              >
-                Close Viewer
-              </button>
-            </div>
-            <iframe
-              title={preview.title}
-              src={preview.url}
-              style={{ width: "100%", height: "70vh", border: "1px solid var(--cd-border)" }}
-            />
-          </div>
+      )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
         </div>
       )}
 
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>Academic Library &amp; Study Materials</h3>
+            <p className="card-subtitle">
+              {canManage
+                ? "Upload, update, or remove PDF study materials."
+                : "Read-only access to departmental PDF books and guides."}
+            </p>
+          </div>
+          <div className="toolbar">
+            <input
+              type="search"
+              className="erp-input erp-input-search"
+              aria-label="Search library materials by title or subject"
+              placeholder="Search title or subject..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {canManage && (
+              <Link className="btn btn-primary" to="/library/upload">
+                Upload PDF
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="loading-state" role="status" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading library materials...</span>
+          </div>
+        ) : books.length === 0 ? (
+          <div className="empty-state">No library materials found.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Book / Document Title</th>
+                  <th>Subject</th>
+                  <th>Uploaded By</th>
+                  <th>Date</th>
+                  <th className="col-action">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {books.map((b) => (
+                  <tr key={b.id}>
+                    <td>
+                      <div className="cell-primary">{b.title}</div>
+                      <div className="muted text-xs">{b.description || b.fileName}</div>
+                    </td>
+                    <td>
+                      <span className="erp-badge erp-badge-info">{b.subject}</span>
+                    </td>
+                    <td>{b.uploadedByName}</td>
+                    <td className="cell-nowrap">{(b.createdAt || "").slice(0, 10)}</td>
+                    <td className="col-action">
+                      <div className="toolbar toolbar-end">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => openViewer(b)}
+                        >
+                          View PDF
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => handleDownload(b)}
+                        >
+                          Download
+                        </button>
+                        {canManageBook(b) && (
+                          <Link className="btn btn-sm" to={`/library/${b.id}/edit`}>
+                            Edit
+                          </Link>
+                        )}
+                        {canManageBook(b) && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-subtle-danger"
+                            onClick={() => {
+                              setSelectedBook(b);
+                              setDialogError("");
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="Delete Library Resource"
-        message={`Delete "${deleteTarget?.title}" from the Digital Library?`}
+        open={Boolean(selectedBook)}
+        title="Delete library material?"
+        description={selectedBook ? `Delete ${selectedBook.title} from the library?` : ""}
         confirmLabel="Delete"
+        busy={dialogBusy}
+        errorMessage={dialogError}
         danger
-        onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteBook}
+        onCancel={() => {
+          if (!dialogBusy) {
+            setSelectedBook(null);
+            setDialogError("");
+          }
+        }}
       />
+
+      {viewingBook && viewerBlobUrl && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={viewingBook.title}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeViewer();
+          }}
+        >
+          <div className="modal-card">
+            <div className="modal-header">
+              <div>
+                <strong>{viewingBook.title}</strong>
+                <span className="muted text-xs erp-inline-meta">{viewingBook.fileName}</span>
+              </div>
+              <div className="toolbar">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => handleDownload(viewingBook)}
+                >
+                  Download PDF
+                </button>
+                <button type="button" className="btn btn-sm btn-primary" onClick={closeViewer}>
+                  Close
+                </button>
+              </div>
+            </div>
+            <div className="modal-body">
+              <iframe
+                className="pdf-frame"
+                src={viewerBlobUrl}
+                title={viewingBook.title}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

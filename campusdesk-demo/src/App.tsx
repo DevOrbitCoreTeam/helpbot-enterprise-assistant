@@ -30,7 +30,12 @@ const RequireAuth: React.FC<{
 }> = ({ roles, children }) => {
   const { user, loading } = useAuth();
   if (loading) {
-    return <div style={{ padding: "2rem", textAlign: "center" }}>Loading CampusDesk...</div>;
+    return (
+      <div className="loading-state" role="status" aria-live="polite">
+        <span className="spinner" aria-hidden="true" />
+        <span>Loading CampusDesk...</span>
+      </div>
+    );
   }
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -44,7 +49,12 @@ const RequireAuth: React.FC<{
 const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
-    return <div style={{ padding: "2rem", textAlign: "center" }}>Loading CampusDesk...</div>;
+    return (
+      <div className="loading-state" role="status" aria-live="polite">
+        <span className="spinner" aria-hidden="true" />
+        <span>Loading CampusDesk...</span>
+      </div>
+    );
   }
   if (user) {
     return <Navigate to="/dashboard" replace />;
@@ -71,7 +81,14 @@ const AppRoutes: React.FC = () => (
     >
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/profile" element={<ProfilePage />} />
-      <Route path="/profile/edit" element={<ProfileEditPage />} />
+      <Route
+        path="/profile/edit"
+        element={
+          <RequireAuth roles={["professor", "student"]}>
+            <ProfileEditPage />
+          </RequireAuth>
+        }
+      />
 
       <Route
         path="/users"
@@ -146,7 +163,7 @@ const AppRoutes: React.FC = () => (
       <Route
         path="/fees"
         element={
-          <RequireAuth roles={["hod", "student"]}>
+          <RequireAuth roles={["hod", "professor", "student"]}>
             <FeesPage />
           </RequireAuth>
         }
@@ -154,7 +171,7 @@ const AppRoutes: React.FC = () => (
       <Route
         path="/fees/new"
         element={
-          <RequireAuth roles={["hod"]}>
+          <RequireAuth roles={["hod", "professor"]}>
             <FeeFormPage />
           </RequireAuth>
         }
@@ -162,7 +179,7 @@ const AppRoutes: React.FC = () => (
       <Route
         path="/fees/:id/edit"
         element={
-          <RequireAuth roles={["hod"]}>
+          <RequireAuth roles={["hod", "professor"]}>
             <FeeFormPage />
           </RequireAuth>
         }

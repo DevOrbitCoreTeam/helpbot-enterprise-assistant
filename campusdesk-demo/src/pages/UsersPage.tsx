@@ -1,14 +1,12 @@
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { ColumnDef } from "@tanstack/react-table";
 import {
   DELETE_USER_MUTATION,
-  RESET_USER_PASSWORD_MUTATION,
+  UPDATE_USER_MUTATION,
   USERS_QUERY,
 } from "../graphql/operations";
-import { DataGrid } from "../components/DataGrid";
-import { StatusChip } from "../components/StatusChip";
+import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface UserRow {
@@ -18,193 +16,231 @@ interface UserRow {
   role: string;
   fullName: string;
   departmentName?: string | null;
+  memberCode?: string | null;
+  profileStatus?: string | null;
   isActive: boolean;
-  memberCode: string;
-  profileStatus: string;
+}
+
+function profileBadge(st?: string | null): string {
+  if (st === "Approved") return "erp-badge-success";
+  if (st === "Submitted") return "erp-badge-warning";
+  if (st === "Rejected") return "erp-badge-danger";
+  return "erp-badge-neutral";
 }
 
 export const UsersPage: React.FC = () => {
-  const navigate = useNavigate();
-  const [roleFilter, setRoleFilter] = useState<string>("");
-  const { data, loading, error, refetch } = useQuery<{ users: UserRow[] }>(USERS_QUERY, {
-    variables: roleFilter ? { role: roleFilter } : {},
-  });
-  const [deleteUser] = useMutation(DELETE_USER_MUTATION);
-  const [resetPassword] = useMutation(RESET_USER_PASSWORD_MUTATION);
+  const { user: currentUser } = useAuth();
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [selectedUser, setSelectedUser] = useState<UserRow | null>(null);
+  const [dialogError, setDialogError] = useState("");
 
-  const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null);
-  const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
-  const [newPassword, setNewPassword] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setNotice(null);
-    try {
-      await deleteUser({ variables: { id: deleteTarget.id } });
-      setDeleteTarget(null);
-      await refetch();
-      setNotice(`Deleted user ${deleteTarget.fullName}.`);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to delete user.");
+  const { data, loading, error: queryError, refetch } = useQuery<{ users: UserRow[] }>(
+    USERS_QUERY,
+    {
+      variables: {
+        role: roleFilter || undefined,
+        search: search.trim() || undefined,
+      },
     }
-  };
-
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetTarget || newPassword.length < 8) return;
-    setNotice(null);
-    try {
-      await resetPassword({ variables: { id: resetTarget.id, newPassword } });
-      setResetTarget(null);
-      setNewPassword("");
-      setNotice(`Password reset for ${resetTarget.username}.`);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to reset password.");
-    }
-  };
-
-  const columns = useMemo<ColumnDef<UserRow, unknown>[]>(
-    () => [
-      { accessorKey: "memberCode", header: "Code" },
-      { accessorKey: "fullName", header: "Full Name" },
-      { accessorKey: "username", header: "Username" },
-      { accessorKey: "email", header: "Email" },
-      {
-        accessorKey: "role",
-        header: "Role",
-        cell: ({ getValue }) => <span style={{ textTransform: "capitalize" }}>{String(getValue())}</span>,
-      },
-      {
-        accessorKey: "profileStatus",
-        header: "Profile",
-        cell: ({ getValue }) => <StatusChip status={String(getValue())} />,
-      },
-      {
-        accessorKey: "isActive",
-        header: "Account",
-        cell: ({ getValue }) => (
-          <StatusChip status={getValue() ? "Active" : "Inactive"} />
-        ),
-      },
-      {
-        id: "actions",
-        header: "Actions",
-        enableSorting: false,
-        enableColumnFilter: false,
-        cell: ({ row }) => (
-          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="cd-btn cd-btn-secondary cd-btn-sm"
-              onClick={() => navigate(`/users/${row.original.id}/edit`)}
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              className="cd-btn cd-btn-secondary cd-btn-sm"
-              onClick={() => {
-                setResetTarget(row.original);
-                setNewPassword("");
-              }}
-            >
-              Reset PW
-            </button>
-            <button
-              type="button"
-              className="cd-btn cd-btn-danger cd-btn-sm"
-              onClick={() => setDeleteTarget(row.original)}
-            >
-              Delete
-            </button>
-          </div>
-        ),
-      },
-    ],
-    [navigate]
   );
 
+  const [updateUser] = useMutation(UPDATE_USER_MUTATION);
+  const [deleteUserMutation, { loading: dialogBusy }] = useMutation(DELETE_USER_MUTATION);
+
+  const users = data?.users ?? [];
+
+  const handleToggleActive = async (u: UserRow) => {
+    setError("");
+    setSuccessMsg("");
+    try {
+      await updateUser({
+        variables: { id: u.id, input: { isActive: !u.isActive } },
+      });
+      setSuccessMsg(`Account "${u.username}" is now ${!u.isActive ? "Active" : "Inactive"}.`);
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update account status.");
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!selectedUser || dialogBusy) return;
+    setDialogError("");
+    setError("");
+    setSuccessMsg("");
+    try {
+      await deleteUserMutation({ variables: { id: selectedUser.id } });
+      setSuccessMsg(`Deleted account "${selectedUser.username}".`);
+      setSelectedUser(null);
+      await refetch();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not delete account.";
+      setError(msg);
+      setDialogError(msg);
+    }
+  };
+
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>User Management</h1>
-          <p className="cd-page-subtitle">Manage HOD, faculty, and student accounts</p>
-        </div>
-        <button
-          type="button"
-          className="cd-btn cd-btn-primary"
-          onClick={() => navigate("/users/new")}
-        >
-          + New User
-        </button>
-      </div>
-
-      {notice && <div className="cd-alert cd-alert-info">{notice}</div>}
-
-      <DataGrid
-        data={data?.users ?? []}
-        columns={columns}
-        loading={loading}
-        error={error?.message ?? null}
-        searchPlaceholder="Search users by name, email, or code..."
-        exportFilename="campusdesk-users.csv"
-        toolbarExtra={
-          <select
-            aria-label="Filter by role"
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="cd-select-sm"
-          >
-            <option value="">All roles</option>
-            <option value="hod">HOD</option>
-            <option value="professor">Professor</option>
-            <option value="student">Student</option>
-          </select>
-        }
-      />
-
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="Delete User Account"
-        message={`Are you sure you want to delete ${deleteTarget?.fullName} (${deleteTarget?.username})?`}
-        confirmLabel="Delete User"
-        danger
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteTarget(null)}
-      />
-
-      {resetTarget && (
-        <div className="cd-modal-backdrop" role="dialog" aria-modal="true">
-          <form onSubmit={handleResetPassword} className="cd-modal-card cd-form">
-            <h3 style={{ marginTop: 0 }}>Reset Password — {resetTarget.username}</h3>
-            <div className="cd-field">
-              <label htmlFor="reset-pw-input">New Password (min 8 chars)</label>
-              <input
-                id="reset-pw-input"
-                type="password"
-                minLength={8}
-                required
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-              <button
-                type="button"
-                className="cd-btn cd-btn-secondary"
-                onClick={() => setResetTarget(null)}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="cd-btn cd-btn-primary">
-                Reset Password
-              </button>
-            </div>
-          </form>
+    <div>
+      {(error || queryError) && (
+        <div className="notice-box danger" role="alert">
+          {error || queryError?.message}
         </div>
       )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
+        </div>
+      )}
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>User Accounts Directory</h3>
+            <p className="card-subtitle">
+              Manage student, professor, and administrative accounts.
+            </p>
+          </div>
+          <div className="toolbar">
+            <input
+              type="search"
+              className="erp-input erp-input-search"
+              aria-label="Search users by name, email, or username"
+              placeholder="Search name, email, username..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select
+              className="erp-select erp-select-filter"
+              aria-label="Filter users by role"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+            >
+              <option value="">All Roles</option>
+              <option value="student">Students</option>
+              <option value="professor">Professors</option>
+              <option value="hod">HOD</option>
+            </select>
+            <Link className="btn btn-primary" to="/users/new">
+              Add User
+            </Link>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="loading-state" role="status" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading user accounts...</span>
+          </div>
+        ) : users.length === 0 ? (
+          <div className="empty-state">No user accounts match your filter.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Full Name</th>
+                  <th>Username / Email</th>
+                  <th>Role</th>
+                  <th>Department</th>
+                  <th>Profile</th>
+                  <th>Account</th>
+                  <th className="col-action">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id}>
+                    <td>
+                      {u.memberCode ? (
+                        <span className="erp-code-pill">{u.memberCode}</span>
+                      ) : (
+                        <span>—</span>
+                      )}
+                    </td>
+                    <td className="cell-primary">{u.fullName}</td>
+                    <td>
+                      <div>
+                        <code>{u.username}</code>
+                      </div>
+                      <div className="muted text-xs">{u.email}</div>
+                    </td>
+                    <td className="capitalize">{u.role}</td>
+                    <td>{u.departmentName || "—"}</td>
+                    <td>
+                      <span className={`erp-badge ${profileBadge(u.profileStatus)}`}>
+                        {u.profileStatus || "—"}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={`erp-badge ${
+                          u.isActive ? "erp-badge-success" : "erp-badge-danger"
+                        }`}
+                      >
+                        {u.isActive ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                    <td className="col-action">
+                      <div className="toolbar toolbar-end">
+                        <Link className="btn btn-sm" to={`/users/${u.id}/edit`}>
+                          Edit
+                        </Link>
+                        {u.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => handleToggleActive(u)}
+                          >
+                            {u.isActive ? "Deactivate" : "Activate"}
+                          </button>
+                        )}
+                        {u.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-subtle-danger"
+                            onClick={() => {
+                              setSelectedUser(u);
+                              setDialogError("");
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(selectedUser)}
+        title="Delete user account?"
+        description={
+          selectedUser
+            ? `Delete ${selectedUser.fullName} (${selectedUser.username})? This action is destructive.`
+            : ""
+        }
+        confirmLabel="Delete"
+        busy={dialogBusy}
+        errorMessage={dialogError}
+        danger
+        onConfirm={handleDeleteUser}
+        onCancel={() => {
+          if (!dialogBusy) {
+            setSelectedUser(null);
+            setDialogError("");
+          }
+        }}
+      />
     </div>
   );
 };

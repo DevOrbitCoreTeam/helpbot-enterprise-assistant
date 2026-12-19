@@ -1,145 +1,157 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import { uploadLibraryPdf } from "../graphql/client";
 import { LIBRARY_BOOKS_QUERY, UPDATE_LIBRARY_BOOK_MUTATION } from "../graphql/operations";
 
 export const LibraryFormPage: React.FC = () => {
   const { id } = useParams();
-  const isEdit = Boolean(id);
+  const bookId = id ? Number(id) : null;
+  const isEdit = Boolean(bookId);
   const navigate = useNavigate();
 
-  const { data } = useQuery(LIBRARY_BOOKS_QUERY, { skip: !isEdit });
-  const [updateBook, { loading: updating }] = useMutation(UPDATE_LIBRARY_BOOK_MUTATION);
+  const { data: booksData, error: loadError } = useQuery(LIBRARY_BOOKS_QUERY, {
+    skip: !isEdit,
+    fetchPolicy: "network-only",
+  });
+  const [updateBook] = useMutation(UPDATE_LIBRARY_BOOK_MUTATION);
 
-  const [title, setTitle] = useState("");
-  const [subject, setSubject] = useState("");
-  const [description, setDescription] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({
+    title: "",
+    subject: "",
+    description: "",
+  });
 
   useEffect(() => {
-    if (!isEdit || !data?.libraryBooks) return;
-    const match = data.libraryBooks.find((b: { id: number }) => b.id === Number(id));
-    if (match) {
-      setTitle(match.title);
-      setSubject(match.subject);
-      setDescription(match.description || "");
+    if (!isEdit || !booksData?.libraryBooks) return;
+    const found = booksData.libraryBooks.find((b: { id: number }) => b.id === bookId);
+    if (found) {
+      setForm({
+        title: found.title || "",
+        subject: found.subject || "",
+        description: found.description || "",
+      });
     }
-  }, [data, id, isEdit]);
+  }, [isEdit, bookId, booksData]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (loadError) {
+      setError(loadError.message || "Could not load book metadata.");
+    }
+  }, [loadError]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setSubmitting(true);
+    setSaving(true);
+    setError("");
     try {
-      if (isEdit) {
+      if (isEdit && bookId) {
         await updateBook({
           variables: {
-            id: Number(id),
-            input: { title, subject, description },
+            id: bookId,
+            input: {
+              title: form.title,
+              subject: form.subject,
+              description: form.description,
+            },
           },
+          refetchQueries: [{ query: LIBRARY_BOOKS_QUERY }],
         });
       } else {
-        if (!file) {
-          throw new Error("Please select a PDF file to upload.");
+        if (!selectedFile) {
+          setError("Please select a PDF file to upload.");
+          setSaving(false);
+          return;
         }
         const fd = new FormData();
-        fd.append("title", title);
-        fd.append("subject", subject);
-        fd.append("description", description);
-        fd.append("file", file);
+        fd.append("title", form.title);
+        fd.append("subject", form.subject);
+        fd.append("description", form.description);
+        fd.append("file", selectedFile);
         await uploadLibraryPdf(fd);
       }
       navigate("/library");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save library material.");
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>{isEdit ? "Edit Library Resource" : "Upload Library PDF"}</h1>
-          <p className="cd-page-subtitle">PDF files are validated server-side before storage</p>
+    <div>
+      {error && (
+        <div className="notice-box danger" role="alert">
+          {error}
         </div>
-        <button
-          type="button"
-          className="cd-btn cd-btn-secondary"
-          onClick={() => navigate("/library")}
-        >
-          Back to Library
-        </button>
-      </div>
+      )}
 
-      {error && <div className="cd-alert cd-alert-danger">{error}</div>}
-
-      <form onSubmit={handleSubmit} className="cd-card cd-form">
-        <div className="cd-form-grid">
-          <div className="cd-field">
-            <label htmlFor="lib-title">Title</label>
-            <input
-              id="lib-title"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <div className="cd-field">
-            <label htmlFor="lib-subject">Subject</label>
-            <input
-              id="lib-subject"
-              required
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-            />
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>{isEdit ? "Edit Library Material" : "Upload PDF Study Material"}</h3>
+            <p className="card-subtitle">
+              Only validated PDF files (.pdf) are accepted in the Academic Library.
+            </p>
           </div>
         </div>
 
-        <div className="cd-field">
-          <label htmlFor="lib-desc">Description</label>
-          <textarea
-            id="lib-desc"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </div>
-
-        {!isEdit && (
-          <div className="cd-field">
-            <label htmlFor="lib-file">PDF File (.pdf, max 10 MB)</label>
-            <input
-              id="lib-file"
-              type="file"
-              accept="application/pdf,.pdf"
-              required
-              onChange={(e) => setFile(e.target.files?.[0] || null)}
-            />
+        <form onSubmit={handleSave}>
+          <div className="erp-form-grid">
+            <label className="erp-field">
+              <span className="erp-field-label">Book / Material Title *</span>
+              <input
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                className="erp-input"
+                required
+              />
+            </label>
+            <label className="erp-field">
+              <span className="erp-field-label">Subject / Category *</span>
+              <input
+                value={form.subject}
+                onChange={(e) => setForm({ ...form, subject: e.target.value })}
+                className="erp-input"
+                placeholder="e.g. Algorithms, Systems"
+                required
+              />
+            </label>
+            <label className="erp-field full-span">
+              <span className="erp-field-label">Description</span>
+              <textarea
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                className="erp-textarea"
+              />
+            </label>
+            {!isEdit && (
+              <label className="erp-field full-span">
+                <span className="erp-field-label">PDF Document (.pdf) *</span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="erp-input"
+                  required
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                />
+              </label>
+            )}
           </div>
-        )}
 
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button
-            type="submit"
-            className="cd-btn cd-btn-primary"
-            disabled={submitting || updating}
-          >
-            {submitting || updating ? "Saving..." : isEdit ? "Update Metadata" : "Upload PDF"}
-          </button>
-          <button
-            type="button"
-            className="cd-btn cd-btn-secondary"
-            onClick={() => navigate("/library")}
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
+          <div className="erp-form-actions">
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? "Saving..." : isEdit ? "Update Material" : "Upload PDF"}
+            </button>
+            <Link className="btn" to="/library">
+              Cancel
+            </Link>
+          </div>
+        </form>
+      </section>
     </div>
   );
 };

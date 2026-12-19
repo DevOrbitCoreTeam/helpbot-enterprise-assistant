@@ -1,7 +1,6 @@
-import React, { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { useAuth } from "../context/AuthContext";
 import {
   COURSE_DETAIL_QUERY,
   CREATE_ACTIVITY_MUTATION,
@@ -9,355 +8,520 @@ import {
   REGISTER_FOR_COURSE_MUTATION,
   SUBMIT_ACTIVITY_MUTATION,
 } from "../graphql/operations";
-import { StatusChip } from "../components/StatusChip";
+import { useAuth } from "../context/AuthContext";
+
+interface ActivitySubmission {
+  id: number;
+  studentName: string;
+  answers: string[];
+  status: string;
+  marksAwarded?: number | null;
+  feedback?: string | null;
+}
+
+interface CourseActivity {
+  id: number;
+  title: string;
+  instructions?: string | null;
+  questions: string[];
+  maxMarks: number;
+  deadline?: string | null;
+  isPublished: boolean;
+  mySubmission?: {
+    id: number;
+    answers: string[];
+    status: string;
+    marksAwarded?: number | null;
+    feedback?: string | null;
+  } | null;
+  submissions?: ActivitySubmission[];
+}
 
 export const CourseDetailPage: React.FC = () => {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const { user } = useAuth();
   const courseId = Number(id);
+  const { user } = useAuth();
+  const role = user?.role || "student";
+  const canManage = role === "hod" || role === "professor";
 
-  const { data, loading, error, refetch } = useQuery(COURSE_DETAIL_QUERY, {
+  const { data, loading, error: queryError, refetch } = useQuery(COURSE_DETAIL_QUERY, {
     variables: { id: courseId },
-    skip: !courseId,
   });
 
-  const [registerCourse] = useMutation(REGISTER_FOR_COURSE_MUTATION);
-  const [createActivity] = useMutation(CREATE_ACTIVITY_MUTATION);
-  const [submitActivity] = useMutation(SUBMIT_ACTIVITY_MUTATION);
-  const [gradeSubmission] = useMutation(GRADE_SUBMISSION_MUTATION);
+  const [registerForCourse] = useMutation(REGISTER_FOR_COURSE_MUTATION);
+  const [createActivityMutation] = useMutation(CREATE_ACTIVITY_MUTATION);
+  const [submitActivityMutation] = useMutation(SUBMIT_ACTIVITY_MUTATION);
+  const [gradeSubmissionMutation] = useMutation(GRADE_SUBMISSION_MUTATION);
 
-  const [newActTitle, setNewActTitle] = useState("");
-  const [newActInstr, setNewActInstr] = useState("");
-  const [newActQuestions, setNewActQuestions] = useState("");
-  const [newActMarks, setNewActMarks] = useState("20");
-  const [answersMap, setAnswersMap] = useState<Record<number, string[]>>({});
-  const [gradeMap, setGradeMap] = useState<Record<number, { marks: string; feedback: string }>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [showNewActivity, setShowNewActivity] = useState(false);
+
+  const [studentAnswers, setStudentAnswers] = useState<Record<number, string[]>>({});
+  const [gradeDrafts, setGradeDrafts] = useState<
+    Record<number, { marksAwarded: number; feedback: string }>
+  >({});
+
+  const [newAct, setNewAct] = useState({
+    title: "",
+    instructions: "",
+    questionsText: "",
+    maxMarks: 10,
+    deadline: "",
+    isPublished: true,
+  });
 
   const course = data?.course;
-  const canManage = user?.role === "hod" || user?.role === "professor";
+
+  useEffect(() => {
+    if (!course) return;
+    const nextAnswers: Record<number, string[]> = {};
+    const nextGrades: Record<number, { marksAwarded: number; feedback: string }> = {};
+    for (const act of (course.activities || []) as CourseActivity[]) {
+      const existing = act.mySubmission?.answers || [];
+      nextAnswers[act.id] = act.questions.map((_, i) => existing[i] || "");
+      for (const sub of act.submissions || []) {
+        nextGrades[sub.id] = {
+          marksAwarded: sub.marksAwarded ?? 0,
+          feedback: sub.feedback || "",
+        };
+      }
+    }
+    setStudentAnswers(nextAnswers);
+    setGradeDrafts(nextGrades);
+  }, [course]);
+
+  const handleRegisterNow = async () => {
+    setError("");
+    setSuccessMsg("");
+    try {
+      await registerForCourse({ variables: { courseId } });
+      setSuccessMsg("Registered for course.");
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Registration failed.");
+    }
+  };
 
   const handleCreateActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    const questions = newActQuestions
+    setError("");
+    setSuccessMsg("");
+    const questions = newAct.questionsText
       .split("\n")
-      .map((q) => q.trim())
+      .map((s) => s.trim())
       .filter(Boolean);
-    if (!newActTitle.trim() || questions.length === 0) return;
-    await createActivity({
-      variables: {
-        courseId,
-        input: {
-          title: newActTitle.trim(),
-          instructions: newActInstr.trim(),
-          questions,
-          maxMarks: Number(newActMarks) || 20,
-          isPublished: true,
+    try {
+      await createActivityMutation({
+        variables: {
+          courseId,
+          input: {
+            title: newAct.title,
+            instructions: newAct.instructions,
+            questions,
+            maxMarks: Number(newAct.maxMarks),
+            deadline: newAct.deadline || undefined,
+            isPublished: newAct.isPublished,
+          },
         },
-      },
-    });
-    setNewActTitle("");
-    setNewActInstr("");
-    setNewActQuestions("");
-    await refetch();
-    setNotice("Activity created and published.");
+      });
+      setNewAct({
+        title: "",
+        instructions: "",
+        questionsText: "",
+        maxMarks: 10,
+        deadline: "",
+        isPublished: true,
+      });
+      setShowNewActivity(false);
+      setSuccessMsg("Activity created successfully.");
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create activity.");
+    }
   };
 
-  const handleSubmitAnswers = async (activityId: number, questionCount: number) => {
-    const ans = answersMap[activityId] || Array(questionCount).fill("");
-    await submitActivity({ variables: { activityId, answers: ans } });
-    await refetch();
-    setNotice("Activity submitted successfully.");
+  const handleSubmitStudentActivity = async (act: CourseActivity) => {
+    setError("");
+    setSuccessMsg("");
+    try {
+      await submitActivityMutation({
+        variables: {
+          activityId: act.id,
+          answers: studentAnswers[act.id] || [],
+        },
+      });
+      setSuccessMsg(`Submitted answers for "${act.title}".`);
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Submission failed.");
+    }
   };
 
-  const handleGrade = async (submissionId: number) => {
-    const g = gradeMap[submissionId];
-    if (!g) return;
-    await gradeSubmission({
-      variables: {
-        submissionId,
-        marksAwarded: Number(g.marks) || 0,
-        feedback: g.feedback || "",
-      },
-    });
-    await refetch();
-    setNotice("Submission graded.");
+  const handleGradeSub = async (subId: number) => {
+    setError("");
+    setSuccessMsg("");
+    const draft = gradeDrafts[subId] || { marksAwarded: 0, feedback: "" };
+    try {
+      await gradeSubmissionMutation({
+        variables: {
+          submissionId: subId,
+          marksAwarded: Number(draft.marksAwarded),
+          feedback: draft.feedback,
+        },
+      });
+      setSuccessMsg("Grade and feedback saved.");
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save grade.");
+    }
   };
-
-  if (loading && !course) {
-    return (
-      <div className="cd-page">
-        <div className="cd-card">Loading course...</div>
-      </div>
-    );
-  }
-
-  if (error || !course) {
-    return (
-      <div className="cd-page">
-        <div className="cd-alert cd-alert-danger">{error?.message || "Course not found."}</div>
-      </div>
-    );
-  }
 
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>
-            {course.code} — {course.name}
-          </h1>
-          <p className="cd-page-subtitle">
-            Professor: {course.professorName} · {course.academicYear} · {course.duration}
-          </p>
+    <div>
+      {(error || queryError) && (
+        <div className="notice-box danger" role="alert">
+          {error || queryError?.message}
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-          <StatusChip status={course.status} />
-          {user?.role === "student" && !course.isRegistered && (
-            <button
-              type="button"
-              className="cd-btn cd-btn-primary"
-              onClick={async () => {
-                await registerCourse({ variables: { courseId } });
-                await refetch();
-                setNotice("Enrolled in course.");
-              }}
-            >
-              Register Now
-            </button>
-          )}
-          <button
-            type="button"
-            className="cd-btn cd-btn-secondary"
-            onClick={() => navigate("/courses")}
-          >
-            Back to Courses
-          </button>
+      )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
         </div>
-      </div>
-
-      {notice && <div className="cd-alert cd-alert-info">{notice}</div>}
-
-      <div className="cd-card">
-        <h2 style={{ marginTop: 0, fontSize: "1.05rem" }}>Overview & Learning Material</h2>
-        <p>{course.description || "No description provided."}</p>
-        {course.learningMaterial && (
-          <pre className="cd-pre-block">{course.learningMaterial}</pre>
-        )}
-        {user?.role === "student" && course.isRegistered && (
-          <div style={{ marginTop: "0.75rem", fontWeight: 600 }}>
-            Your Course Progress: {course.progressPercent}%
-          </div>
-        )}
-      </div>
-
-      {canManage && (
-        <div className="cd-card" style={{ marginTop: "1rem" }}>
-          <h2 style={{ marginTop: 0, fontSize: "1.05rem" }}>
-            Enrolled Students ({course.enrolledStudents.length})
-          </h2>
-          {course.enrolledStudents.length === 0 ? (
-            <p style={{ color: "var(--cd-text-secondary)" }}>No students enrolled yet.</p>
-          ) : (
-            <ul>
-              {course.enrolledStudents.map(
-                (s: { id: number; studentName: string; studentCode?: string; progressPercent: number }) => (
-                  <li key={s.id}>
-                    {s.studentName} ({s.studentCode || "Student"}) — {s.progressPercent}% progress
-                  </li>
-                )
-              )}
-            </ul>
-          )}
+      )}
+      {loading && (
+        <div className="loading-state" role="status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span>Loading course workspace...</span>
         </div>
       )}
 
-      {canManage && (
-        <form onSubmit={handleCreateActivity} className="cd-card cd-form" style={{ marginTop: "1rem" }}>
-          <h2 style={{ marginTop: 0, fontSize: "1.05rem" }}>Add Course Activity</h2>
-          <div className="cd-form-grid">
-            <div className="cd-field">
-              <label htmlFor="act-title">Activity Title</label>
-              <input
-                id="act-title"
-                required
-                value={newActTitle}
-                onChange={(e) => setNewActTitle(e.target.value)}
-              />
-            </div>
-            <div className="cd-field">
-              <label htmlFor="act-marks">Max Marks</label>
-              <input
-                id="act-marks"
-                type="number"
-                min={1}
-                value={newActMarks}
-                onChange={(e) => setNewActMarks(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="cd-field">
-            <label htmlFor="act-instr">Instructions</label>
-            <input
-              id="act-instr"
-              value={newActInstr}
-              onChange={(e) => setNewActInstr(e.target.value)}
-            />
-          </div>
-          <div className="cd-field">
-            <label htmlFor="act-qs">Questions (one per line)</label>
-            <textarea
-              id="act-qs"
-              rows={3}
-              required
-              value={newActQuestions}
-              onChange={(e) => setNewActQuestions(e.target.value)}
-              placeholder="Explain relational normalization..."
-            />
-          </div>
-          <div>
-            <button type="submit" className="cd-btn cd-btn-primary">
-              Publish Activity
-            </button>
-          </div>
-        </form>
-      )}
-
-      <div style={{ marginTop: "1rem", display: "grid", gap: "1rem" }}>
-        {course.activities.map(
-          (act: {
-            id: number;
-            title: string;
-            instructions: string;
-            questions: string[];
-            maxMarks: number;
-            mySubmission?: {
-              status: string;
-              marksAwarded?: number | null;
-              feedback: string;
-            } | null;
-            submissions: Array<{
-              id: number;
-              studentName: string;
-              answers: string[];
-              status: string;
-              marksAwarded?: number | null;
-              feedback: string;
-            }>;
-          }) => (
-            <div key={act.id} className="cd-card">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <h3 style={{ margin: 0 }}>{act.title}</h3>
-                <span className="cd-chip cd-chip-neutral">Max {act.maxMarks} marks</span>
+      {!loading && course && (
+        <>
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h3>
+                  <span className="erp-code-pill">{course.code}</span> {course.name}
+                </h3>
+                <p className="card-subtitle">
+                  Professor: {course.professorName} · {course.departmentName || "General"} ·{" "}
+                  {course.duration}
+                </p>
               </div>
-              {act.instructions && (
-                <p style={{ color: "var(--cd-text-secondary)" }}>{act.instructions}</p>
-              )}
+              <div className="toolbar">
+                <Link className="btn btn-sm" to="/courses">
+                  Back to Courses
+                </Link>
+                {role === "student" && !course.isRegistered && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={handleRegisterNow}
+                  >
+                    Register for Course
+                  </button>
+                )}
+                {canManage && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => setShowNewActivity((prev) => !prev)}
+                  >
+                    {showNewActivity ? "Close Activity Form" : "Add Q&A Activity"}
+                  </button>
+                )}
+              </div>
+            </div>
 
-              {user?.role === "student" && course.isRegistered && (
-                <div>
-                  {act.mySubmission ? (
-                    <div className="cd-alert cd-alert-info">
-                      <strong>Status:</strong> {act.mySubmission.status}
-                      {act.mySubmission.marksAwarded !== null &&
-                        act.mySubmission.marksAwarded !== undefined &&
-                        ` · Score: ${act.mySubmission.marksAwarded} / ${act.maxMarks}`}
-                      {act.mySubmission.feedback && ` · Feedback: ${act.mySubmission.feedback}`}
-                    </div>
+            <p className="erp-mb-4">{course.description || "No description provided."}</p>
+            {course.learningMaterial && (
+              <div className="notice-box erp-prewrap">
+                <strong>Learning Material:</strong>
+                <br />
+                {course.learningMaterial}
+              </div>
+            )}
+            {role === "student" && course.isRegistered && (
+              <div className="erp-progress-box">
+                <div className="erp-progress-label">
+                  Course Progress: {course.progressPercent || 0}% ({course.registrationStatus})
+                </div>
+                <div className="progress-track">
+                  <div
+                    className="progress-fill"
+                    style={{ width: `${course.progressPercent || 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+
+          {canManage && showNewActivity && (
+            <section className="card">
+              <div className="card-header">
+                <h3>Create Question-and-Answer Activity</h3>
+              </div>
+              <form onSubmit={handleCreateActivity}>
+                <div className="erp-form-grid">
+                  <label className="erp-field">
+                    <span className="erp-field-label">Activity Title *</span>
+                    <input
+                      className="erp-input"
+                      value={newAct.title}
+                      onChange={(e) => setNewAct({ ...newAct, title: e.target.value })}
+                      required
+                    />
+                  </label>
+                  <label className="erp-field">
+                    <span className="erp-field-label">Maximum Marks *</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      className="erp-input"
+                      value={newAct.maxMarks}
+                      onChange={(e) => setNewAct({ ...newAct, maxMarks: Number(e.target.value) })}
+                      required
+                    />
+                  </label>
+                  <label className="erp-field">
+                    <span className="erp-field-label">Deadline</span>
+                    <input
+                      type="date"
+                      className="erp-input"
+                      value={newAct.deadline}
+                      onChange={(e) => setNewAct({ ...newAct, deadline: e.target.value })}
+                    />
+                  </label>
+                  <label className="erp-field">
+                    <span className="erp-field-label">Publish Immediately</span>
+                    <select
+                      className="erp-select"
+                      value={String(newAct.isPublished)}
+                      onChange={(e) =>
+                        setNewAct({ ...newAct, isPublished: e.target.value === "true" })
+                      }
+                    >
+                      <option value="true">Published</option>
+                      <option value="false">Draft</option>
+                    </select>
+                  </label>
+                  <label className="erp-field full-span">
+                    <span className="erp-field-label">Instructions</span>
+                    <textarea
+                      className="erp-textarea"
+                      value={newAct.instructions}
+                      onChange={(e) => setNewAct({ ...newAct, instructions: e.target.value })}
+                    />
+                  </label>
+                  <label className="erp-field full-span">
+                    <span className="erp-field-label">Questions (one per line) *</span>
+                    <textarea
+                      className="erp-textarea"
+                      placeholder="Enter each question on a new line..."
+                      value={newAct.questionsText}
+                      onChange={(e) => setNewAct({ ...newAct, questionsText: e.target.value })}
+                      required
+                    />
+                  </label>
+                </div>
+                <div className="erp-form-actions">
+                  <button type="submit" className="btn btn-primary">
+                    Publish Activity
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setShowNewActivity(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+
+          <section className="card">
+            <div className="card-header">
+              <h3>Course Q&amp;A Activities</h3>
+            </div>
+            {!course.activities?.length && (
+              <div className="empty-state">No activities created for this course yet.</div>
+            )}
+
+            {(course.activities as CourseActivity[] | undefined)?.map((act) => (
+              <div key={act.id} className="card-subtle">
+                <div className="card-header">
+                  <div>
+                    <h3>{act.title}</h3>
+                    <p className="card-subtitle">
+                      Max Marks: {act.maxMarks} · Deadline: {act.deadline || "Open"}
+                    </p>
+                  </div>
+                  <span
+                    className={`erp-badge ${
+                      act.isPublished ? "erp-badge-success" : "erp-badge-neutral"
+                    }`}
+                  >
+                    {act.isPublished ? "Published" : "Draft"}
+                  </span>
+                </div>
+                {act.instructions && <p className="muted erp-mb-3">{act.instructions}</p>}
+
+                {role === "student" ? (
+                  !course.isRegistered ? (
+                    <div className="muted">Register for this course to submit answers.</div>
                   ) : (
-                    <div className="cd-form">
+                    <div>
                       {act.questions.map((q, idx) => (
-                        <div key={idx} className="cd-field">
-                          <label>
+                        <div key={idx} className="erp-field erp-mb-3">
+                          <span className="erp-field-label">
                             Q{idx + 1}. {q}
-                          </label>
+                          </span>
                           <textarea
-                            rows={2}
-                            value={(answersMap[act.id] || [])[idx] || ""}
+                            className="erp-textarea erp-textarea-compact"
+                            placeholder="Write your answer..."
+                            value={studentAnswers[act.id]?.[idx] ?? ""}
                             onChange={(e) => {
-                              const prev = [...(answersMap[act.id] || Array(act.questions.length).fill(""))];
-                              prev[idx] = e.target.value;
-                              setAnswersMap({ ...answersMap, [act.id]: prev });
+                              const next = [...(studentAnswers[act.id] || [])];
+                              next[idx] = e.target.value;
+                              setStudentAnswers({ ...studentAnswers, [act.id]: next });
                             }}
                           />
                         </div>
                       ))}
-                      <button
-                        type="button"
-                        className="cd-btn cd-btn-primary cd-btn-sm"
-                        onClick={() => handleSubmitAnswers(act.id, act.questions.length)}
-                      >
-                        Submit Answers
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {canManage && act.submissions.length > 0 && (
-                <div style={{ marginTop: "0.75rem" }}>
-                  <strong>Submissions ({act.submissions.length})</strong>
-                  {act.submissions.map((sub) => (
-                    <div key={sub.id} className="cd-sub-card">
-                      <div>
-                        <strong>{sub.studentName}</strong> · <StatusChip status={sub.status} />
-                        {sub.marksAwarded !== null && sub.marksAwarded !== undefined && (
-                          <span> · {sub.marksAwarded}/{act.maxMarks}</span>
-                        )}
-                      </div>
-                      <ol style={{ margin: "0.4rem 0" }}>
-                        {sub.answers.map((a, i) => (
-                          <li key={i}>{a}</li>
-                        ))}
-                      </ol>
-                      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                        <input
-                          type="number"
-                          placeholder="Marks"
-                          style={{ width: "90px" }}
-                          value={gradeMap[sub.id]?.marks ?? String(sub.marksAwarded ?? "")}
-                          onChange={(e) =>
-                            setGradeMap({
-                              ...gradeMap,
-                              [sub.id]: {
-                                marks: e.target.value,
-                                feedback: gradeMap[sub.id]?.feedback ?? sub.feedback,
-                              },
-                            })
-                          }
-                        />
-                        <input
-                          type="text"
-                          placeholder="Feedback"
-                          style={{ flex: 1, minWidth: "160px" }}
-                          value={gradeMap[sub.id]?.feedback ?? sub.feedback}
-                          onChange={(e) =>
-                            setGradeMap({
-                              ...gradeMap,
-                              [sub.id]: {
-                                marks: gradeMap[sub.id]?.marks ?? String(sub.marksAwarded ?? ""),
-                                feedback: e.target.value,
-                              },
-                            })
-                          }
-                        />
+                      <div className="toolbar">
                         <button
                           type="button"
-                          className="cd-btn cd-btn-primary cd-btn-sm"
-                          onClick={() => handleGrade(sub.id)}
+                          className="btn btn-sm btn-primary"
+                          onClick={() => handleSubmitStudentActivity(act)}
                         >
-                          Save Grade
+                          {act.mySubmission ? "Update Submission" : "Submit Answers"}
                         </button>
+                        {act.mySubmission && (
+                          <span className="erp-badge erp-badge-info">
+                            {act.mySubmission.status}
+                            {act.mySubmission.marksAwarded !== null &&
+                              act.mySubmission.marksAwarded !== undefined && (
+                                <>
+                                  {" "}
+                                  · Score: {act.mySubmission.marksAwarded} / {act.maxMarks}
+                                </>
+                              )}
+                          </span>
+                        )}
                       </div>
+                      {act.mySubmission?.feedback && (
+                        <p className="notice-box success erp-mt-3 erp-mb-0">
+                          <strong>Professor Feedback:</strong> {act.mySubmission.feedback}
+                        </p>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )
-        )}
-      </div>
+                  )
+                ) : (
+                  <>
+                    <ol className="erp-question-list">
+                      {act.questions.map((q, idx) => (
+                        <li key={idx}>{q}</li>
+                      ))}
+                    </ol>
+                    {!act.submissions?.length ? (
+                      <div className="muted">No student submissions yet.</div>
+                    ) : (
+                      <div className="table-wrap">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Student</th>
+                              <th>Answers</th>
+                              <th>Status</th>
+                              <th>Marks &amp; Feedback</th>
+                              <th className="col-action">Grade</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {act.submissions.map((sub) => (
+                              <tr key={sub.id}>
+                                <td className="cell-primary">{sub.studentName}</td>
+                                <td>
+                                  {sub.answers.map((ans, i) => (
+                                    <div key={i} className="erp-answer-item">
+                                      <strong>A{i + 1}:</strong> {ans}
+                                    </div>
+                                  ))}
+                                </td>
+                                <td>
+                                  <span
+                                    className={`erp-badge ${
+                                      sub.status === "Graded"
+                                        ? "erp-badge-success"
+                                        : "erp-badge-warning"
+                                    }`}
+                                  >
+                                    {sub.status}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div className="toolbar">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={act.maxMarks}
+                                      step="0.5"
+                                      className="erp-input erp-input-marks"
+                                      aria-label="Marks awarded"
+                                      placeholder="Marks"
+                                      value={gradeDrafts[sub.id]?.marksAwarded ?? 0}
+                                      onChange={(e) =>
+                                        setGradeDrafts({
+                                          ...gradeDrafts,
+                                          [sub.id]: {
+                                            marksAwarded: Number(e.target.value),
+                                            feedback: gradeDrafts[sub.id]?.feedback || "",
+                                          },
+                                        })
+                                      }
+                                    />
+                                    <input
+                                      className="erp-input erp-input-feedback"
+                                      aria-label="Grading feedback"
+                                      placeholder="Feedback"
+                                      value={gradeDrafts[sub.id]?.feedback ?? ""}
+                                      onChange={(e) =>
+                                        setGradeDrafts({
+                                          ...gradeDrafts,
+                                          [sub.id]: {
+                                            marksAwarded: gradeDrafts[sub.id]?.marksAwarded ?? 0,
+                                            feedback: e.target.value,
+                                          },
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                </td>
+                                <td className="col-action">
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-primary"
+                                    onClick={() => handleGradeSub(sub.id)}
+                                  >
+                                    Save Grade
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ))}
+          </section>
+        </>
+      )}
     </div>
   );
 };

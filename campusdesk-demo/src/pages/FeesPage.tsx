@@ -1,17 +1,16 @@
-import React, { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import React from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@apollo/client";
-import { ColumnDef } from "@tanstack/react-table";
 import { useAuth } from "../context/AuthContext";
 import { FEES_DASHBOARD_QUERY } from "../graphql/operations";
-import { DataGrid } from "../components/DataGrid";
-import { StatusChip } from "../components/StatusChip";
 
 interface FeeRow {
   id: number;
+  studentId: number;
   studentName: string;
-  studentCode?: string | null;
+  studentCode: string;
   title: string;
+  description: string;
   amount: number;
   paidAmount: number;
   balanceDue: number;
@@ -19,7 +18,7 @@ interface FeeRow {
   status: string;
 }
 
-interface TxRow {
+interface TransactionRow {
   id: number;
   receiptNumber: string;
   feeTitle: string;
@@ -30,162 +29,188 @@ interface TxRow {
   createdAt: string;
 }
 
-function fmt(n: number): string {
-  return `$${Number(n || 0).toFixed(2)}`;
+function feeBadge(st: string): string {
+  if (st === "Paid") return "erp-badge-success";
+  if (st === "Partial") return "erp-badge-warning";
+  return "erp-badge-danger";
 }
 
 export const FeesPage: React.FC = () => {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const { data, loading, error } = useQuery(FEES_DASHBOARD_QUERY);
+  const role = user?.role || "student";
+  const canManage = role === "hod" || role === "professor";
 
-  const summary = data?.feesDashboard?.summary;
-  const fees: FeeRow[] = data?.feesDashboard?.fees ?? [];
-  const transactions: TxRow[] = data?.feesDashboard?.transactions ?? [];
+  const { data: queryData, loading, error } = useQuery(FEES_DASHBOARD_QUERY, {
+    fetchPolicy: "network-only",
+  });
 
-  const feeColumns = useMemo<ColumnDef<FeeRow, unknown>[]>(
-    () => [
-      { accessorKey: "title", header: "Fee Title" },
-      ...(user?.role === "hod"
-        ? [{ accessorKey: "studentName", header: "Student" } as ColumnDef<FeeRow, unknown>]
-        : []),
-      {
-        accessorKey: "amount",
-        header: "Amount",
-        cell: ({ getValue }) => fmt(Number(getValue())),
-      },
-      {
-        accessorKey: "paidAmount",
-        header: "Paid",
-        cell: ({ getValue }) => fmt(Number(getValue())),
-      },
-      {
-        accessorKey: "balanceDue",
-        header: "Balance Due",
-        cell: ({ getValue }) => <strong>{fmt(Number(getValue()))}</strong>,
-      },
-      { accessorKey: "dueDate", header: "Due Date" },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ getValue }) => <StatusChip status={String(getValue())} />,
-      },
-      {
-        id: "actions",
-        header: "Actions",
-        enableSorting: false,
-        enableColumnFilter: false,
-        cell: ({ row }) => (
-          <div style={{ display: "flex", gap: "0.35rem" }}>
-            {user?.role === "student" && row.original.balanceDue > 0 && (
-              <button
-                type="button"
-                className="cd-btn cd-btn-primary cd-btn-sm"
-                onClick={() => navigate(`/fees/${row.original.id}/pay`)}
-              >
-                Simulate Payment
-              </button>
-            )}
-            {user?.role === "hod" && (
-              <button
-                type="button"
-                className="cd-btn cd-btn-secondary cd-btn-sm"
-                onClick={() => navigate(`/fees/${row.original.id}/edit`)}
-              >
-                Edit
-              </button>
-            )}
-          </div>
-        ),
-      },
-    ],
-    [navigate, user?.role]
-  );
-
-  const txColumns = useMemo<ColumnDef<TxRow, unknown>[]>(
-    () => [
-      { accessorKey: "receiptNumber", header: "Receipt #" },
-      { accessorKey: "feeTitle", header: "Fee" },
-      { accessorKey: "studentName", header: "Student" },
-      {
-        accessorKey: "amount",
-        header: "Amount",
-        cell: ({ getValue }) => fmt(Number(getValue())),
-      },
-      { accessorKey: "paymentMethodLabel", header: "Method" },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ getValue }) => <StatusChip status={String(getValue())} />,
-      },
-      {
-        accessorKey: "createdAt",
-        header: "Timestamp",
-        cell: ({ getValue }) => new Date(String(getValue())).toLocaleString(),
-      },
-    ],
-    []
-  );
+  const data = queryData?.feesDashboard;
+  const fees: FeeRow[] = data?.fees ?? [];
+  const transactions: TransactionRow[] = data?.transactions ?? [];
 
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>Fees & Simulated Payments</h1>
-          <p className="cd-page-subtitle">
-            Demo ERP ledger — payments are strictly simulated and never charge real cards
-          </p>
-        </div>
-        {user?.role === "hod" && (
-          <button
-            type="button"
-            className="cd-btn cd-btn-primary"
-            onClick={() => navigate("/fees/new")}
-          >
-            + Assign Fee
-          </button>
-        )}
-      </div>
-
-      {summary && (
-        <div className="cd-kpi-grid" style={{ marginBottom: "1rem" }}>
-          <div className="cd-kpi-card">
-            <div className="cd-kpi-label">Total Assigned</div>
-            <div className="cd-kpi-value">{fmt(summary.totalAssigned)}</div>
-          </div>
-          <div className="cd-kpi-card">
-            <div className="cd-kpi-label">Total Paid</div>
-            <div className="cd-kpi-value">{fmt(summary.totalPaid)}</div>
-          </div>
-          <div className="cd-kpi-card">
-            <div className="cd-kpi-label">Outstanding Balance</div>
-            <div className="cd-kpi-value">{fmt(summary.outstandingBalance)}</div>
-          </div>
-          <div className="cd-kpi-card">
-            <div className="cd-kpi-label">Open Fees</div>
-            <div className="cd-kpi-value">{summary.pendingCount}</div>
-          </div>
+    <div>
+      {error && (
+        <div className="notice-box danger" role="alert">
+          {error.message || "Could not load fee records."}
         </div>
       )}
+      {loading && !data ? (
+        <div className="loading-state" role="status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span>Loading fee records...</span>
+        </div>
+      ) : data ? (
+        <>
+          <div className="kpi-grid">
+            <div className="kpi-card">
+              <div className="kpi-label">Total Assigned Fees</div>
+              <div className="kpi-value">${Number(data.summary.totalAssigned).toFixed(2)}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Paid Fees</div>
+              <div className="kpi-value accent">${Number(data.summary.totalPaid).toFixed(2)}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Pending Items</div>
+              <div className="kpi-value">{data.summary.pendingCount}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Outstanding Balance</div>
+              <div className="kpi-value crimson">
+                ${Number(data.summary.outstandingBalance).toFixed(2)}
+              </div>
+            </div>
+          </div>
 
-      <DataGrid
-        data={fees}
-        columns={feeColumns}
-        loading={loading}
-        error={error?.message ?? null}
-        searchPlaceholder="Search fee assignments..."
-        exportFilename="campusdesk-fees.csv"
-      />
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h3>{role === "student" ? "My Fee Breakdown" : "Student Fee Assignments"}</h3>
+                <p className="card-subtitle">
+                  All fee records and demo payment statuses are retrieved live from the ERP database.
+                </p>
+              </div>
+              {canManage && (
+                <Link className="btn btn-primary" to="/fees/new">
+                  Assign Fee
+                </Link>
+              )}
+            </div>
 
-      <h2 style={{ marginTop: "1.5rem", fontSize: "1.1rem" }}>Simulated Payment Receipts</h2>
-      <DataGrid
-        data={transactions}
-        columns={txColumns}
-        loading={loading}
-        emptyMessage="No simulated payment transactions recorded yet."
-        searchPlaceholder="Search receipts..."
-        exportFilename="campusdesk-receipts.csv"
-      />
+            {!fees.length ? (
+              <div className="empty-state">No fee assignments found.</div>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      {canManage && <th>Student</th>}
+                      <th>Fee Title</th>
+                      <th className="col-numeric">Assigned</th>
+                      <th className="col-numeric">Paid</th>
+                      <th className="col-numeric">Balance</th>
+                      <th>Due Date</th>
+                      <th>Status</th>
+                      <th className="col-action">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fees.map((f) => (
+                      <tr key={f.id}>
+                        {canManage && (
+                          <td>
+                            <div className="cell-primary">{f.studentName}</div>
+                            <div className="muted text-xs">{f.studentCode}</div>
+                          </td>
+                        )}
+                        <td>
+                          <div className="cell-primary">{f.title}</div>
+                          <div className="muted text-xs">{f.description}</div>
+                        </td>
+                        <td className="col-numeric">${Number(f.amount).toFixed(2)}</td>
+                        <td className="col-numeric">${Number(f.paidAmount).toFixed(2)}</td>
+                        <td className="col-numeric">${Number(f.balanceDue).toFixed(2)}</td>
+                        <td className="cell-nowrap">{f.dueDate}</td>
+                        <td>
+                          <span className={`erp-badge ${feeBadge(f.status)}`}>{f.status}</span>
+                        </td>
+                        <td className="col-action">
+                          {role === "student" && f.status !== "Paid" ? (
+                            <Link className="btn btn-sm btn-primary" to={`/fees/${f.id}/pay`}>
+                              Pay Now (Demo)
+                            </Link>
+                          ) : canManage ? (
+                            <Link className="btn btn-sm" to={`/fees/${f.id}/edit`}>
+                              Edit
+                            </Link>
+                          ) : (
+                            <span className="muted text-xs">Settled</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h3>Payment Transaction History (Simulated / Demo)</h3>
+                <p className="card-subtitle">
+                  All recorded transactions are simulated demonstration receipts — no real payment
+                  provider is used.
+                </p>
+              </div>
+            </div>
+            {!transactions.length ? (
+              <div className="empty-state">No payment transactions recorded yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Receipt Number</th>
+                      {canManage && <th>Student</th>}
+                      <th>Fee Item</th>
+                      <th className="col-numeric">Amount</th>
+                      <th>Gateway</th>
+                      <th>Status</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transactions.map((t) => (
+                      <tr key={t.id}>
+                        <td>
+                          <code>{t.receiptNumber}</code>
+                        </td>
+                        {canManage && <td>{t.studentName}</td>}
+                        <td className="cell-primary">{t.feeTitle}</td>
+                        <td className="col-numeric">${Number(t.amount).toFixed(2)}</td>
+                        <td>{t.paymentMethodLabel}</td>
+                        <td>
+                          <span
+                            className={`erp-badge ${
+                              t.status === "Success" ? "erp-badge-success" : "erp-badge-danger"
+                            }`}
+                          >
+                            {t.status}
+                          </span>
+                        </td>
+                        <td className="cell-nowrap">{t.createdAt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
     </div>
   );
 };

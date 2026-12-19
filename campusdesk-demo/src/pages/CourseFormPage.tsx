@@ -1,20 +1,22 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { useAuth } from "../context/AuthContext";
 import {
   COURSE_DETAIL_QUERY,
+  COURSES_QUERY,
   CREATE_COURSE_MUTATION,
   DEPARTMENTS_QUERY,
   UPDATE_COURSE_MUTATION,
   USERS_QUERY,
 } from "../graphql/operations";
+import { useAuth } from "../context/AuthContext";
 
 export const CourseFormPage: React.FC = () => {
   const { id } = useParams();
-  const isEdit = Boolean(id);
   const navigate = useNavigate();
   const { user } = useAuth();
+  const courseId = id ? Number(id) : null;
+  const isEdit = Boolean(courseId);
 
   const { data: deptData } = useQuery(DEPARTMENTS_QUERY);
   const { data: profData } = useQuery(USERS_QUERY, {
@@ -22,55 +24,81 @@ export const CourseFormPage: React.FC = () => {
     skip: user?.role !== "hod",
   });
   const { data: courseData } = useQuery(COURSE_DETAIL_QUERY, {
-    variables: { id: Number(id) },
+    variables: { id: courseId },
     skip: !isEdit,
   });
 
-  const [createCourse, { loading: creating }] = useMutation(CREATE_COURSE_MUTATION);
-  const [updateCourse, { loading: updating }] = useMutation(UPDATE_COURSE_MUTATION);
-  const [error, setError] = useState<string | null>(null);
+  const [createCourse, { loading: creating }] = useMutation(CREATE_COURSE_MUTATION, {
+    refetchQueries: [COURSES_QUERY],
+  });
+  const [updateCourse, { loading: updating }] = useMutation(UPDATE_COURSE_MUTATION, {
+    refetchQueries: [COURSES_QUERY],
+  });
 
+  const [error, setError] = useState("");
   const [form, setForm] = useState({
     code: "",
     name: "",
     description: "",
-    departmentId: "",
-    professorId: "",
+    departmentId: "" as string | number,
+    professorId: (user?.id ?? "") as string | number,
     academicYear: "2026-2027",
-    duration: "14 Weeks",
+    duration: "16 Weeks",
     learningMaterial: "",
-    status: "Published" as "Draft" | "Published" | "Archived",
+    status: "Published",
   });
+
+  const departments = deptData?.departments ?? [];
+  const professors = profData?.users ?? [];
+
+  useEffect(() => {
+    if (!isEdit && departments.length > 0 && form.departmentId === "") {
+      setForm((prev) => ({
+        ...prev,
+        departmentId: user?.departmentId || departments[0].id,
+      }));
+    }
+  }, [isEdit, departments, form.departmentId, user?.departmentId]);
+
+  useEffect(() => {
+    if (!isEdit && user?.role === "hod" && professors.length > 0 && form.professorId === user.id) {
+      setForm((prev) => ({ ...prev, professorId: professors[0].id }));
+    }
+  }, [isEdit, user?.role, user?.id, professors, form.professorId]);
 
   useEffect(() => {
     const c = courseData?.course;
     if (!c) return;
     setForm({
-      code: c.code,
-      name: c.name,
+      code: c.code || "",
+      name: c.name || "",
       description: c.description || "",
-      departmentId: c.departmentId ? String(c.departmentId) : "",
-      professorId: c.professorId ? String(c.professorId) : "",
-      academicYear: c.academicYear || "",
-      duration: c.duration || "",
+      departmentId: c.departmentId ?? "",
+      professorId: c.professorId ?? "",
+      academicYear: c.academicYear || "2026-2027",
+      duration: c.duration || "16 Weeks",
       learningMaterial: c.learningMaterial || "",
-      status: c.status,
+      status: c.status || "Published",
     });
   }, [courseData]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const saving = creating || updating;
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setError("");
+    const deptId = form.departmentId === "" ? null : Number(form.departmentId);
+    const profId = form.professorId === "" ? undefined : Number(form.professorId);
     try {
-      if (isEdit) {
+      if (isEdit && courseId) {
         await updateCourse({
           variables: {
-            id: Number(id),
+            id: courseId,
             input: {
               name: form.name,
               description: form.description,
-              departmentId: form.departmentId ? Number(form.departmentId) : null,
-              professorId: form.professorId ? Number(form.professorId) : undefined,
+              departmentId: deptId,
+              professorId: profId,
               academicYear: form.academicYear,
               duration: form.duration,
               learningMaterial: form.learningMaterial,
@@ -85,8 +113,8 @@ export const CourseFormPage: React.FC = () => {
               code: form.code,
               name: form.name,
               description: form.description,
-              departmentId: form.departmentId ? Number(form.departmentId) : null,
-              professorId: form.professorId ? Number(form.professorId) : undefined,
+              departmentId: deptId,
+              professorId: profId,
               academicYear: form.academicYear,
               duration: form.duration,
               learningMaterial: form.learningMaterial,
@@ -97,154 +125,138 @@ export const CourseFormPage: React.FC = () => {
       }
       navigate("/courses");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save course.");
+      setError(err instanceof Error ? err.message : "Could not save course.");
     }
   };
 
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>{isEdit ? "Edit Course" : "Create Course"}</h1>
-          <p className="cd-page-subtitle">Course syllabus, faculty assignment, and publication status</p>
+    <div>
+      {error && (
+        <div className="notice-box danger" role="alert">
+          {error}
         </div>
-        <button
-          type="button"
-          className="cd-btn cd-btn-secondary"
-          onClick={() => navigate("/courses")}
-        >
-          Back to Courses
-        </button>
-      </div>
+      )}
 
-      {error && <div className="cd-alert cd-alert-danger">{error}</div>}
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>{isEdit ? "Edit Course" : "Create New Course"}</h3>
+            <p className="card-subtitle">
+              Define course details, academic term, learning material, and publication status.
+            </p>
+          </div>
+        </div>
 
-      <form onSubmit={handleSubmit} className="cd-card cd-form">
-        <div className="cd-form-grid">
-          <div className="cd-field">
-            <label htmlFor="c-code">Course Code</label>
-            <input
-              id="c-code"
-              required
-              disabled={isEdit}
-              value={form.code}
-              onChange={(e) => setForm({ ...form, code: e.target.value })}
-              placeholder="e.g. CS301"
-            />
-          </div>
-          <div className="cd-field">
-            <label htmlFor="c-name">Course Name</label>
-            <input
-              id="c-name"
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-          </div>
-          <div className="cd-field">
-            <label htmlFor="c-year">Academic Year</label>
-            <input
-              id="c-year"
-              value={form.academicYear}
-              onChange={(e) => setForm({ ...form, academicYear: e.target.value })}
-            />
-          </div>
-          <div className="cd-field">
-            <label htmlFor="c-duration">Duration</label>
-            <input
-              id="c-duration"
-              value={form.duration}
-              onChange={(e) => setForm({ ...form, duration: e.target.value })}
-            />
-          </div>
-          <div className="cd-field">
-            <label htmlFor="c-dept">Department</label>
-            <select
-              id="c-dept"
-              value={form.departmentId}
-              onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
-            >
-              <option value="">Select department</option>
-              {(deptData?.departments ?? []).map((d: { id: number; code: string; name: string }) => (
-                <option key={d.id} value={d.id}>
-                  {d.code} — {d.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          {user?.role === "hod" && (
-            <div className="cd-field">
-              <label htmlFor="c-prof">Assigned Professor</label>
+        <form onSubmit={handleSave}>
+          <div className="erp-form-grid">
+            <label className="erp-field">
+              <span className="erp-field-label">Course Code *</span>
+              <input
+                className="erp-input"
+                placeholder="e.g. CS-301"
+                value={form.code}
+                onChange={(e) => setForm({ ...form, code: e.target.value })}
+                disabled={isEdit}
+                required
+              />
+            </label>
+            <label className="erp-field">
+              <span className="erp-field-label">Course Name *</span>
+              <input
+                className="erp-input"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                required
+              />
+            </label>
+            <label className="erp-field">
+              <span className="erp-field-label">Department</span>
               <select
-                id="c-prof"
-                value={form.professorId}
-                onChange={(e) => setForm({ ...form, professorId: e.target.value })}
+                className="erp-select"
+                value={form.departmentId}
+                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
               >
-                <option value="">Select professor</option>
-                {(profData?.users ?? []).map((p: { id: number; fullName: string }) => (
-                  <option key={p.id} value={p.id}>
-                    {p.fullName}
+                {departments.map((d: { id: number; code: string; name: string }) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name}
                   </option>
                 ))}
               </select>
-            </div>
-          )}
-          <div className="cd-field">
-            <label htmlFor="c-status">Status</label>
-            <select
-              id="c-status"
-              value={form.status}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  status: e.target.value as "Draft" | "Published" | "Archived",
-                })
-              }
-            >
-              <option value="Draft">Draft</option>
-              <option value="Published">Published</option>
-              <option value="Archived">Archived</option>
-            </select>
+            </label>
+            {user?.role === "hod" && (
+              <label className="erp-field">
+                <span className="erp-field-label">Assigned Professor</span>
+                <select
+                  className="erp-select"
+                  value={form.professorId}
+                  onChange={(e) => setForm({ ...form, professorId: e.target.value })}
+                >
+                  {professors.map((p: { id: number; fullName: string }) => (
+                    <option key={p.id} value={p.id}>
+                      {p.fullName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="erp-field">
+              <span className="erp-field-label">Academic Year *</span>
+              <input
+                className="erp-input"
+                value={form.academicYear}
+                onChange={(e) => setForm({ ...form, academicYear: e.target.value })}
+                required
+              />
+            </label>
+            <label className="erp-field">
+              <span className="erp-field-label">Course Duration *</span>
+              <input
+                className="erp-input"
+                value={form.duration}
+                onChange={(e) => setForm({ ...form, duration: e.target.value })}
+                required
+              />
+            </label>
+            <label className="erp-field">
+              <span className="erp-field-label">Course Status</span>
+              <select
+                className="erp-select"
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+              >
+                <option value="Published">Published</option>
+                <option value="Draft">Draft</option>
+                <option value="Archived">Archived</option>
+              </select>
+            </label>
+            <label className="erp-field full-span">
+              <span className="erp-field-label">Course Description</span>
+              <textarea
+                className="erp-textarea"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+            </label>
+            <label className="erp-field full-span">
+              <span className="erp-field-label">Learning Material / Syllabus Notes</span>
+              <textarea
+                className="erp-textarea"
+                value={form.learningMaterial}
+                onChange={(e) => setForm({ ...form, learningMaterial: e.target.value })}
+              />
+            </label>
           </div>
-        </div>
 
-        <div className="cd-field">
-          <label htmlFor="c-desc">Description</label>
-          <textarea
-            id="c-desc"
-            rows={3}
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
-        </div>
-
-        <div className="cd-field">
-          <label htmlFor="c-mat">Learning Material / Syllabus</label>
-          <textarea
-            id="c-mat"
-            rows={4}
-            value={form.learningMaterial}
-            onChange={(e) => setForm({ ...form, learningMaterial: e.target.value })}
-          />
-        </div>
-
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button
-            type="submit"
-            className="cd-btn cd-btn-primary"
-            disabled={creating || updating}
-          >
-            {creating || updating ? "Saving..." : isEdit ? "Update Course" : "Create Course"}
-          </button>
-          <button
-            type="button"
-            className="cd-btn cd-btn-secondary"
-            onClick={() => navigate("/courses")}
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
+          <div className="erp-form-actions">
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? "Saving..." : isEdit ? "Update Course" : "Create Course"}
+            </button>
+            <Link className="btn" to="/courses">
+              Cancel
+            </Link>
+          </div>
+        </form>
+      </section>
     </div>
   );
 };

@@ -1,198 +1,322 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
-import { ColumnDef } from "@tanstack/react-table";
 import {
   APPROVE_PROFILE_MUTATION,
+  NOTIFICATIONS_QUERY,
   PROFILES_FOR_REVIEW_QUERY,
   REJECT_PROFILE_MUTATION,
   REOPEN_PROFILE_MUTATION,
 } from "../graphql/operations";
-import { DataGrid } from "../components/DataGrid";
-import { StatusChip } from "../components/StatusChip";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
-interface ReviewRow {
+interface ProfileReviewRow {
   id: number;
   profileType: "student" | "professor";
   fullName: string;
   email: string;
-  code: string;
   departmentName?: string | null;
+  code: string;
+  program?: string | null;
+  designation?: string | null;
   status: string;
-  rejectionReason: string;
+}
+
+function badgeClass(st: string): string {
+  if (st === "Approved") return "erp-badge-success";
+  if (st === "Submitted") return "erp-badge-warning";
+  if (st === "Rejected") return "erp-badge-danger";
+  return "erp-badge-neutral";
 }
 
 export const ProfileApprovalsPage: React.FC = () => {
-  const [statusFilter, setStatusFilter] = useState<string>("");
-  const { data, loading, error, refetch } = useQuery<{ profilesForReview: ReviewRow[] }>(
-    PROFILES_FOR_REVIEW_QUERY,
-    { variables: statusFilter ? { status: statusFilter } : {} }
-  );
+  const [typeFilter, setTypeFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [activeDialog, setActiveDialog] = useState<{
+    action: "reject" | "reopen";
+    profile: ProfileReviewRow;
+  } | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [reasonValidation, setReasonValidation] = useState("");
+  const [dialogError, setDialogError] = useState("");
 
-  const [approveProfile] = useMutation(APPROVE_PROFILE_MUTATION);
-  const [rejectProfile] = useMutation(REJECT_PROFILE_MUTATION);
-  const [reopenProfile] = useMutation(REOPEN_PROFILE_MUTATION);
+  const { data, loading, error: queryError, refetch } = useQuery<{
+    profilesForReview: ProfileReviewRow[];
+  }>(PROFILES_FOR_REVIEW_QUERY, {
+    variables: {
+      profileType: typeFilter || undefined,
+      status: statusFilter || undefined,
+    },
+  });
 
-  const [rejectTarget, setRejectTarget] = useState<ReviewRow | null>(null);
-  const [reason, setReason] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [approveProfileMutation] = useMutation(APPROVE_PROFILE_MUTATION, {
+    refetchQueries: [NOTIFICATIONS_QUERY],
+  });
+  const [rejectProfileMutation, { loading: rejecting }] = useMutation(REJECT_PROFILE_MUTATION, {
+    refetchQueries: [NOTIFICATIONS_QUERY],
+  });
+  const [reopenProfileMutation, { loading: reopening }] = useMutation(REOPEN_PROFILE_MUTATION, {
+    refetchQueries: [NOTIFICATIONS_QUERY],
+  });
 
-  const runApprove = async (row: ReviewRow) => {
-    setNotice(null);
-    await approveProfile({
-      variables: { profileType: row.profileType, profileId: row.id, reason: "Approved by HOD" },
-    });
-    await refetch();
-    setNotice(`Approved ${row.fullName}'s profile.`);
+  const dialogBusy = rejecting || reopening;
+  const profiles = data?.profilesForReview ?? [];
+
+  const handleApprove = async (p: ProfileReviewRow) => {
+    setError("");
+    setSuccessMsg("");
+    try {
+      await approveProfileMutation({
+        variables: { profileType: p.profileType, profileId: p.id, reason: "Approved by HOD" },
+      });
+      setSuccessMsg(`Approved profile for ${p.fullName}.`);
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approval failed.");
+    }
   };
 
-  const runReopen = async (row: ReviewRow) => {
-    setNotice(null);
-    await reopenProfile({
-      variables: { profileType: row.profileType, profileId: row.id, reason: "Reopened for edits" },
-    });
-    await refetch();
-    setNotice(`Reopened ${row.fullName}'s profile for editing.`);
+  const handleConfirmDialog = async () => {
+    if (!activeDialog || dialogBusy) return;
+    const reason = rejectionReason.trim();
+    if (activeDialog.action === "reject" && !reason) {
+      setReasonValidation("Enter a rejection reason before continuing.");
+      return;
+    }
+    setDialogError("");
+    setError("");
+    setSuccessMsg("");
+    try {
+      if (activeDialog.action === "reject") {
+        await rejectProfileMutation({
+          variables: {
+            profileType: activeDialog.profile.profileType,
+            profileId: activeDialog.profile.id,
+            reason,
+          },
+        });
+        setSuccessMsg(
+          `Rejected profile for ${activeDialog.profile.fullName} and unlocked it for revision.`
+        );
+      } else {
+        await reopenProfileMutation({
+          variables: {
+            profileType: activeDialog.profile.profileType,
+            profileId: activeDialog.profile.id,
+            reason: "Reopened by HOD for updates",
+          },
+        });
+        setSuccessMsg(`Reopened profile for ${activeDialog.profile.fullName}.`);
+      }
+      setActiveDialog(null);
+      setRejectionReason("");
+      setReasonValidation("");
+      await refetch();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : activeDialog.action === "reject"
+            ? "Rejection failed."
+            : "Reopen failed.";
+      setError(msg);
+      setDialogError(msg);
+    }
   };
 
-  const runReject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rejectTarget || !reason.trim()) return;
-    setNotice(null);
-    await rejectProfile({
-      variables: {
-        profileType: rejectTarget.profileType,
-        profileId: rejectTarget.id,
-        reason: reason.trim(),
-      },
-    });
-    setRejectTarget(null);
-    setReason("");
-    await refetch();
-    setNotice("Profile rejected and returned to user.");
-  };
-
-  const columns = useMemo<ColumnDef<ReviewRow, unknown>[]>(
-    () => [
-      { accessorKey: "code", header: "Code" },
-      { accessorKey: "fullName", header: "Name" },
-      {
-        accessorKey: "profileType",
-        header: "Type",
-        cell: ({ getValue }) => <span style={{ textTransform: "capitalize" }}>{String(getValue())}</span>,
-      },
-      { accessorKey: "email", header: "Email" },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ getValue }) => <StatusChip status={String(getValue())} />,
-      },
-      {
-        id: "actions",
-        header: "Actions",
-        enableSorting: false,
-        enableColumnFilter: false,
-        cell: ({ row }) => (
-          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-            {row.original.status !== "Approved" && (
-              <button
-                type="button"
-                className="cd-btn cd-btn-primary cd-btn-sm"
-                onClick={() => runApprove(row.original)}
-              >
-                Approve
-              </button>
-            )}
-            {row.original.status !== "Rejected" && (
-              <button
-                type="button"
-                className="cd-btn cd-btn-danger cd-btn-sm"
-                onClick={() => {
-                  setRejectTarget(row.original);
-                  setReason("");
-                }}
-              >
-                Reject
-              </button>
-            )}
-            {row.original.status !== "Draft" && (
-              <button
-                type="button"
-                className="cd-btn cd-btn-secondary cd-btn-sm"
-                onClick={() => runReopen(row.original)}
-              >
-                Reopen
-              </button>
-            )}
-          </div>
-        ),
-      },
-    ],
-    []
-  );
+  const dialogDescription = !activeDialog
+    ? ""
+    : activeDialog.action === "reject"
+      ? `Reject the submitted profile for ${activeDialog.profile.fullName}. Provide a reason that will be shared with the profile owner.`
+      : `Reopen ${activeDialog.profile.fullName}'s profile? It will return to Draft and become editable.`;
 
   return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>Profile Approvals</h1>
-          <p className="cd-page-subtitle">Review and verify faculty and student profiles</p>
-        </div>
-      </div>
-
-      {notice && <div className="cd-alert cd-alert-info">{notice}</div>}
-
-      <DataGrid
-        data={data?.profilesForReview ?? []}
-        columns={columns}
-        loading={loading}
-        error={error?.message ?? null}
-        searchPlaceholder="Search profiles..."
-        exportFilename="campusdesk-profile-approvals.csv"
-        toolbarExtra={
-          <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="cd-select-sm"
-          >
-            <option value="">All statuses</option>
-            <option value="Submitted">Submitted</option>
-            <option value="Draft">Draft</option>
-            <option value="Approved">Approved</option>
-            <option value="Rejected">Rejected</option>
-          </select>
-        }
-      />
-
-      {rejectTarget && (
-        <div className="cd-modal-backdrop" role="dialog" aria-modal="true">
-          <form onSubmit={runReject} className="cd-modal-card cd-form">
-            <h3 style={{ marginTop: 0 }}>Reject Profile — {rejectTarget.fullName}</h3>
-            <div className="cd-field">
-              <label htmlFor="reject-reason">Rejection Reason (required)</label>
-              <textarea
-                id="reject-reason"
-                rows={3}
-                required
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-              <button
-                type="button"
-                className="cd-btn cd-btn-secondary"
-                onClick={() => setRejectTarget(null)}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="cd-btn cd-btn-danger">
-                Reject Profile
-              </button>
-            </div>
-          </form>
+    <div>
+      {(error || queryError) && (
+        <div className="notice-box danger" role="alert">
+          {error || queryError?.message}
         </div>
       )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
+        </div>
+      )}
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>Student &amp; Professor Profile Approvals</h3>
+            <p className="card-subtitle">
+              Review submitted profiles, approve, reject with feedback, or reopen locked records.
+            </p>
+          </div>
+          <div className="toolbar">
+            <select
+              className="erp-select erp-select-filter"
+              aria-label="Filter by profile type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              <option value="">All Types</option>
+              <option value="student">Students</option>
+              <option value="professor">Professors</option>
+            </select>
+            <select
+              className="erp-select erp-select-filter"
+              aria-label="Filter by approval status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="">All Statuses</option>
+              <option value="Submitted">Submitted</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+              <option value="Draft">Draft</option>
+            </select>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="loading-state" role="status" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading profiles...</span>
+          </div>
+        ) : profiles.length === 0 ? (
+          <div className="empty-state">No profiles match the selected filters.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Type</th>
+                  <th>ID Code</th>
+                  <th>Name &amp; Email</th>
+                  <th>Department / Details</th>
+                  <th>Status</th>
+                  <th className="col-action">Workflow Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {profiles.map((p) => (
+                  <tr key={`${p.profileType}-${p.id}`}>
+                    <td className="capitalize">{p.profileType}</td>
+                    <td>
+                      <span className="erp-code-pill">{p.code}</span>
+                    </td>
+                    <td>
+                      <div className="cell-primary">{p.fullName}</div>
+                      <div className="muted text-xs">{p.email}</div>
+                    </td>
+                    <td>
+                      <div>{p.departmentName || "—"}</div>
+                      <div className="muted text-xs">
+                        {p.profileType === "student"
+                          ? p.program || "No program"
+                          : p.designation || "No designation"}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`erp-badge ${badgeClass(p.status)}`}>{p.status}</span>
+                    </td>
+                    <td className="col-action">
+                      <div className="toolbar toolbar-end">
+                        {p.status === "Submitted" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => handleApprove(p)}
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {p.status === "Submitted" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-subtle-danger"
+                            onClick={() => {
+                              setActiveDialog({ action: "reject", profile: p });
+                              setRejectionReason("");
+                              setReasonValidation("");
+                              setDialogError("");
+                            }}
+                          >
+                            Reject
+                          </button>
+                        )}
+                        {(p.status === "Approved" || p.status === "Submitted") && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setActiveDialog({ action: "reopen", profile: p });
+                              setRejectionReason("");
+                              setReasonValidation("");
+                              setDialogError("");
+                            }}
+                          >
+                            Reopen
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(activeDialog)}
+        title={activeDialog?.action === "reject" ? "Reject profile?" : "Reopen profile?"}
+        description={dialogDescription}
+        confirmLabel={activeDialog?.action === "reject" ? "Reject" : "Reopen"}
+        busy={dialogBusy}
+        errorMessage={dialogError}
+        danger={activeDialog?.action === "reject"}
+        onConfirm={handleConfirmDialog}
+        onCancel={() => {
+          if (!dialogBusy) {
+            setActiveDialog(null);
+            setRejectionReason("");
+            setReasonValidation("");
+            setDialogError("");
+          }
+        }}
+      >
+        {activeDialog?.action === "reject" && (
+          <div className="erp-field">
+            <label htmlFor="profile-rejection-reason" className="erp-field-label">
+              Rejection reason
+            </label>
+            <input
+              id="profile-rejection-reason"
+              type="text"
+              className="erp-input"
+              autoComplete="off"
+              value={rejectionReason}
+              aria-invalid={Boolean(reasonValidation)}
+              aria-describedby={reasonValidation ? "profile-rejection-reason-error" : undefined}
+              onChange={(e) => {
+                setRejectionReason(e.target.value);
+                setReasonValidation("");
+              }}
+            />
+            {reasonValidation && (
+              <p
+                id="profile-rejection-reason-error"
+                className="confirm-dialog-validation"
+                role="alert"
+              >
+                {reasonValidation}
+              </p>
+            )}
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   );
 };

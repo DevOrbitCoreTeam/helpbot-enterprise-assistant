@@ -1,172 +1,235 @@
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { ColumnDef } from "@tanstack/react-table";
-import { useAuth } from "../context/AuthContext";
 import {
   COURSES_QUERY,
   DELETE_COURSE_MUTATION,
   REGISTER_FOR_COURSE_MUTATION,
 } from "../graphql/operations";
-import { DataGrid } from "../components/DataGrid";
-import { StatusChip } from "../components/StatusChip";
+import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface CourseRow {
   id: number;
   code: string;
   name: string;
+  departmentName?: string | null;
   professorName: string;
   academicYear: string;
   duration: string;
   status: string;
   isRegistered: boolean;
+  registrationStatus?: string | null;
   progressPercent: number;
   enrolledCount: number;
-  activityCount: number;
 }
 
 export const CoursesPage: React.FC = () => {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const { data, loading, error, refetch } = useQuery<{ courses: CourseRow[] }>(COURSES_QUERY);
-  const [deleteCourse] = useMutation(DELETE_COURSE_MUTATION);
-  const [registerCourse] = useMutation(REGISTER_FOR_COURSE_MUTATION);
-  const [deleteTarget, setDeleteTarget] = useState<CourseRow | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const role = user?.role || "student";
+  const canManage = role === "hod" || role === "professor";
 
-  const canManage = user?.role === "hod" || user?.role === "professor";
+  const { data, loading, error: queryError, refetch } = useQuery<{ courses: CourseRow[] }>(
+    COURSES_QUERY
+  );
+  const [registerCourseMutation] = useMutation(REGISTER_FOR_COURSE_MUTATION);
+  const [deleteCourseMutation, { loading: dialogBusy }] = useMutation(DELETE_COURSE_MUTATION);
 
-  const handleRegister = async (course: CourseRow) => {
-    setNotice(null);
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [selectedCourse, setSelectedCourse] = useState<CourseRow | null>(null);
+  const [dialogError, setDialogError] = useState("");
+
+  const courses = data?.courses ?? [];
+
+  const handleRegister = async (c: CourseRow) => {
+    setError("");
+    setSuccessMsg("");
     try {
-      await registerCourse({ variables: { courseId: course.id } });
+      await registerCourseMutation({ variables: { courseId: c.id } });
+      setSuccessMsg(`Successfully registered for ${c.code} — ${c.name}.`);
       await refetch();
-      setNotice(`Registered for ${course.code} — ${course.name}.`);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not register.");
+      setError(err instanceof Error ? err.message : "Registration failed.");
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setNotice(null);
+    if (!selectedCourse || dialogBusy) return;
+    setDialogError("");
+    setError("");
+    setSuccessMsg("");
     try {
-      await deleteCourse({ variables: { id: deleteTarget.id } });
-      setDeleteTarget(null);
+      await deleteCourseMutation({ variables: { id: selectedCourse.id } });
+      setSuccessMsg(`Deleted course ${selectedCourse.code}.`);
+      setSelectedCourse(null);
       await refetch();
-      setNotice(`Deleted course ${deleteTarget.code}.`);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to delete course.");
+      const msg = err instanceof Error ? err.message : "Could not delete course.";
+      setError(msg);
+      setDialogError(msg);
     }
   };
 
-  const columns = useMemo<ColumnDef<CourseRow, unknown>[]>(
-    () => [
-      { accessorKey: "code", header: "Code" },
-      { accessorKey: "name", header: "Course Name" },
-      { accessorKey: "professorName", header: "Professor" },
-      { accessorKey: "academicYear", header: "Term" },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ getValue }) => <StatusChip status={String(getValue())} />,
-      },
-      {
-        accessorKey: "enrolledCount",
-        header: user?.role === "student" ? "Progress" : "Enrolled",
-        cell: ({ row }) =>
-          user?.role === "student"
-            ? row.original.isRegistered
-              ? `${row.original.progressPercent}%`
-              : "Not enrolled"
-            : `${row.original.enrolledCount} student(s)`,
-      },
-      {
-        id: "actions",
-        header: "Actions",
-        enableSorting: false,
-        enableColumnFilter: false,
-        cell: ({ row }) => (
-          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="cd-btn cd-btn-secondary cd-btn-sm"
-              onClick={() => navigate(`/courses/${row.original.id}`)}
-            >
-              Open
-            </button>
-            {user?.role === "student" && !row.original.isRegistered && (
-              <button
-                type="button"
-                className="cd-btn cd-btn-primary cd-btn-sm"
-                onClick={() => handleRegister(row.original)}
-              >
-                Register
-              </button>
-            )}
+  return (
+    <div>
+      {(error || queryError) && (
+        <div className="notice-box danger" role="alert">
+          {error || queryError?.message}
+        </div>
+      )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
+        </div>
+      )}
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3>{role === "student" ? "Course Catalog & Registration" : "Managed Courses"}</h3>
+            <p className="card-subtitle">
+              {role === "student"
+                ? "Browse available courses, register, and complete published Q&A activities."
+                : "View and manage courses, learning material, and student activities."}
+            </p>
+          </div>
+          <div className="toolbar">
             {canManage && (
-              <>
-                <button
-                  type="button"
-                  className="cd-btn cd-btn-secondary cd-btn-sm"
-                  onClick={() => navigate(`/courses/${row.original.id}/edit`)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="cd-btn cd-btn-danger cd-btn-sm"
-                  onClick={() => setDeleteTarget(row.original)}
-                >
-                  Delete
-                </button>
-              </>
+              <Link className="btn btn-primary" to="/courses/new">
+                Add Course
+              </Link>
             )}
           </div>
-        ),
-      },
-    ],
-    [canManage, navigate, user?.role]
-  );
-
-  return (
-    <div className="cd-page">
-      <div className="cd-page-header">
-        <div>
-          <h1>Courses</h1>
-          <p className="cd-page-subtitle">Course catalog, enrollment, and activities</p>
         </div>
-        {canManage && (
-          <button
-            type="button"
-            className="cd-btn cd-btn-primary"
-            onClick={() => navigate("/courses/new")}
-          >
-            + New Course
-          </button>
+
+        {loading ? (
+          <div className="loading-state" role="status" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading courses...</span>
+          </div>
+        ) : courses.length === 0 ? (
+          <div className="empty-state">No courses found.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Course Name</th>
+                  <th>Professor</th>
+                  <th>Duration</th>
+                  {role === "student" ? (
+                    <th>Progress</th>
+                  ) : (
+                    <th className="col-numeric">Enrolled</th>
+                  )}
+                  <th>Status</th>
+                  <th className="col-action">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {courses.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <span className="erp-code-pill">{c.code}</span>
+                    </td>
+                    <td>
+                      <div className="cell-primary">{c.name}</div>
+                      <div className="muted text-xs">
+                        {c.departmentName || "General"} · {c.academicYear}
+                      </div>
+                    </td>
+                    <td>{c.professorName}</td>
+                    <td className="cell-nowrap">{c.duration}</td>
+                    {role === "student" ? (
+                      <td className="erp-progress-cell">
+                        {c.isRegistered ? (
+                          <>
+                            <div className="erp-progress-label">
+                              {c.progressPercent}% ({c.registrationStatus})
+                            </div>
+                            <div className="progress-track">
+                              <div
+                                className="progress-fill"
+                                style={{ width: `${c.progressPercent}%` }}
+                              />
+                            </div>
+                          </>
+                        ) : (
+                          <span className="muted text-xs">Not registered</span>
+                        )}
+                      </td>
+                    ) : (
+                      <td className="col-numeric">{c.enrolledCount ?? 0}</td>
+                    )}
+                    <td>
+                      <span
+                        className={`erp-badge ${
+                          c.status === "Published" ? "erp-badge-success" : "erp-badge-neutral"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </td>
+                    <td className="col-action">
+                      <div className="toolbar toolbar-end">
+                        <Link className="btn btn-sm" to={`/courses/${c.id}`}>
+                          View
+                        </Link>
+                        {role === "student" && !c.isRegistered && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => handleRegister(c)}
+                          >
+                            Register
+                          </button>
+                        )}
+                        {canManage && (
+                          <Link className="btn btn-sm" to={`/courses/${c.id}/edit`}>
+                            Edit
+                          </Link>
+                        )}
+                        {canManage && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-subtle-danger"
+                            onClick={() => {
+                              setSelectedCourse(c);
+                              setDialogError("");
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
-
-      {notice && <div className="cd-alert cd-alert-info">{notice}</div>}
-
-      <DataGrid
-        data={data?.courses ?? []}
-        columns={columns}
-        loading={loading}
-        error={error?.message ?? null}
-        searchPlaceholder="Search courses by code, title, or professor..."
-        exportFilename="campusdesk-courses.csv"
-      />
+      </section>
 
       <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="Delete Course"
-        message={`Delete ${deleteTarget?.code} — ${deleteTarget?.name}?`}
-        confirmLabel="Delete Course"
+        open={Boolean(selectedCourse)}
+        title="Delete course?"
+        description={
+          selectedCourse ? `Delete course ${selectedCourse.code} — ${selectedCourse.name}?` : ""
+        }
+        confirmLabel="Delete"
+        busy={dialogBusy}
+        errorMessage={dialogError}
         danger
         onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => {
+          if (!dialogBusy) {
+            setSelectedCourse(null);
+            setDialogError("");
+          }
+        }}
       />
     </div>
   );

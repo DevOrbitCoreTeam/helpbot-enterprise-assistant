@@ -70,4 +70,4 @@ jobs:
         if: steps.gcp_check.outputs.configured == 'true'
         run: |
           gcloud compute ssh "${{ vars.GCP_VM_NAME }}" --zone "${{ vars.GCP_ZONE }}" --command \
-            "cd /opt/campusdesk/${ENV_NAME} && IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml pull && IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml up -d"
+            "sudo gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet && cd /opt/campusdesk/${ENV_NAME} && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml pull && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml up -d"

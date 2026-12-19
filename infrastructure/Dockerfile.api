@@ -35,4 +35,4 @@ EXPOSE 4000
 HEALTHCHECK --interval=20s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS http://127.0.0.1:4000/api/health || exit 1
 
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/src/index.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy && ([ \"$NODE_ENV\" != \"production\" ] && node dist/prisma/seed.js || true) && node dist/src/index.js"]

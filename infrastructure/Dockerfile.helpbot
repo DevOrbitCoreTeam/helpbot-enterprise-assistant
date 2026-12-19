@@ -1,0 +1,20 @@
+# External Dockerfile for HelpBot (lives outside helpbot-service/ so helpbot-service/ stays 100% untouched)
+# Build from repository root: docker build -f infrastructure/Dockerfile.helpbot .
+FROM python:3.11-slim
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY helpbot-service/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY helpbot-service/ ./helpbot-service/
+WORKDIR /app/helpbot-service
+ENV PYTHONPATH=/app/helpbot-service/backend
+
+EXPOSE 8200
+HEALTHCHECK --interval=25s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:8200/api/health || exit 1
+
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8200"]

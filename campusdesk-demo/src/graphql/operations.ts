@@ -1,0 +1,765 @@
+import { gql } from "@apollo/client";
+
+export const ME_QUERY = gql`
+  query Me {
+    me {
+      id
+      username
+      email
+      role
+      fullName
+      departmentId
+      departmentName
+      departmentCode
+      isActive
+    }
+  }
+`;
+
+export const LOGIN_MUTATION = gql`
+  mutation Login($identifier: String!, $password: String!) {
+    login(identifier: $identifier, password: $password) {
+      accessToken
+      tokenType
+      user {
+        id
+        username
+        email
+        role
+        fullName
+        departmentId
+        departmentName
+        departmentCode
+        isActive
+      }
+    }
+  }
+`;
+
+export const LOGOUT_MUTATION = gql`
+  mutation Logout {
+    logout {
+      loggedOut
+    }
+  }
+`;
+
+export const DEPARTMENTS_QUERY = gql`
+  query Departments {
+    departments {
+      id
+      code
+      name
+    }
+  }
+`;
+
+export const NOTIFICATIONS_QUERY = gql`
+  query Notifications {
+    notifications {
+      id
+      severity
+      title
+      detail
+      route
+    }
+  }
+`;
+
+export const DASHBOARD_SUMMARY_QUERY = gql`
+  query DashboardSummary {
+    dashboardSummary {
+      role
+      profileStatus
+      metrics {
+        totalStudents
+        totalProfessors
+        totalCourses
+        pendingProfileApprovals
+        courseRegistrations
+        publishedExams
+        examAttempts
+        totalFeesAssigned
+        totalFeesCollected
+        outstandingFees
+        assignedCourses
+        enrolledStudents
+        pendingActivityReviews
+        managedExams
+        registeredCourses
+        completedActivities
+        assignedExams
+        outstandingBalance
+      }
+    }
+  }
+`;
+
+export const USERS_QUERY = gql`
+  query Users($role: UserRole, $search: String) {
+    users(role: $role, search: $search) {
+      id
+      username
+      email
+      role
+      fullName
+      departmentId
+      departmentName
+      departmentCode
+      isActive
+      memberCode
+      profileStatus
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const USER_QUERY = gql`
+  query User($id: Int!) {
+    user(id: $id) {
+      id
+      username
+      email
+      role
+      fullName
+      departmentId
+      departmentName
+      departmentCode
+      isActive
+      memberCode
+      profileStatus
+    }
+  }
+`;
+
+export const CREATE_USER_MUTATION = gql`
+  mutation CreateUser($input: UserCreateInput!) {
+    createUser(input: $input) {
+      id
+      username
+      email
+      role
+      fullName
+    }
+  }
+`;
+
+export const UPDATE_USER_MUTATION = gql`
+  mutation UpdateUser($id: Int!, $input: UserUpdateInput!) {
+    updateUser(id: $id, input: $input) {
+      id
+      username
+      email
+      role
+      fullName
+      isActive
+    }
+  }
+`;
+
+export const RESET_USER_PASSWORD_MUTATION = gql`
+  mutation ResetUserPassword($id: Int!, $newPassword: String!) {
+    resetUserPassword(id: $id, newPassword: $newPassword) {
+      reset
+      userId
+    }
+  }
+`;
+
+export const DELETE_USER_MUTATION = gql`
+  mutation DeleteUser($id: Int!) {
+    deleteUser(id: $id) {
+      deleted
+      id
+    }
+  }
+`;
+
+export const MY_PROFILE_QUERY = gql`
+  query MyProfile {
+    myProfile {
+      id
+      profileType
+      userId
+      username
+      email
+      fullName
+      role
+      departmentId
+      departmentName
+      studentCode
+      professorCode
+      photoUrl
+      phone
+      address
+      program
+      academicYear
+      guardianContact
+      officeLocation
+      designation
+      qualification
+      specialization
+      bio
+      status
+      rejectionReason
+      isEditable
+      submittedAt
+      reviewedAt
+      assignedCourses {
+        id
+        code
+        name
+        status
+      }
+      history {
+        id
+        action
+        actorName
+        reason
+        createdAt
+      }
+    }
+  }
+`;
+
+export const UPDATE_MY_PROFILE_MUTATION = gql`
+  mutation UpdateMyProfile($input: ProfileUpdateInput!) {
+    updateMyProfile(input: $input) {
+      id
+      fullName
+      status
+      isEditable
+    }
+  }
+`;
+
+export const SUBMIT_MY_PROFILE_MUTATION = gql`
+  mutation SubmitMyProfile {
+    submitMyProfile {
+      id
+      status
+      isEditable
+      submittedAt
+    }
+  }
+`;
+
+export const PROFILES_FOR_REVIEW_QUERY = gql`
+  query ProfilesForReview($profileType: ProfileType, $status: ProfileStatus) {
+    profilesForReview(profileType: $profileType, status: $status) {
+      id
+      profileType
+      userId
+      username
+      email
+      fullName
+      departmentName
+      code
+      program
+      academicYear
+      designation
+      officeLocation
+      phone
+      status
+      rejectionReason
+      submittedAt
+      reviewedAt
+      updatedAt
+    }
+  }
+`;
+
+export const APPROVE_PROFILE_MUTATION = gql`
+  mutation ApproveProfile($profileType: ProfileType!, $profileId: Int!, $reason: String) {
+    approveProfile(profileType: $profileType, profileId: $profileId, reason: $reason) {
+      id
+      status
+      reviewedAt
+    }
+  }
+`;
+
+export const REJECT_PROFILE_MUTATION = gql`
+  mutation RejectProfile($profileType: ProfileType!, $profileId: Int!, $reason: String!) {
+    rejectProfile(profileType: $profileType, profileId: $profileId, reason: $reason) {
+      id
+      status
+      rejectionReason
+      reviewedAt
+    }
+  }
+`;
+
+export const REOPEN_PROFILE_MUTATION = gql`
+  mutation ReopenProfile($profileType: ProfileType!, $profileId: Int!, $reason: String) {
+    reopenProfile(profileType: $profileType, profileId: $profileId, reason: $reason) {
+      id
+      status
+      reviewedAt
+    }
+  }
+`;
+
+export const COURSES_QUERY = gql`
+  query Courses {
+    courses {
+      id
+      code
+      name
+      description
+      departmentId
+      departmentName
+      professorId
+      professorName
+      academicYear
+      duration
+      learningMaterial
+      status
+      isRegistered
+      registrationStatus
+      progressPercent
+      enrolledCount
+      activityCount
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const COURSE_DETAIL_QUERY = gql`
+  query Course($id: Int!) {
+    course(id: $id) {
+      id
+      code
+      name
+      description
+      departmentId
+      departmentName
+      professorId
+      professorName
+      academicYear
+      duration
+      learningMaterial
+      status
+      isRegistered
+      registrationStatus
+      progressPercent
+      enrolledStudents {
+        id
+        studentId
+        studentName
+        studentEmail
+        studentCode
+        status
+        progressPercent
+        registeredAt
+      }
+      activities {
+        id
+        courseId
+        title
+        instructions
+        questions
+        maxMarks
+        deadline
+        isPublished
+        createdAt
+        mySubmission {
+          id
+          answers
+          status
+          marksAwarded
+          feedback
+          submittedAt
+          gradedAt
+        }
+        submissions {
+          id
+          studentId
+          studentName
+          studentCode
+          answers
+          status
+          marksAwarded
+          feedback
+          submittedAt
+          gradedAt
+        }
+      }
+    }
+  }
+`;
+
+export const CREATE_COURSE_MUTATION = gql`
+  mutation CreateCourse($input: CourseCreateInput!) {
+    createCourse(input: $input) {
+      id
+      code
+      name
+    }
+  }
+`;
+
+export const UPDATE_COURSE_MUTATION = gql`
+  mutation UpdateCourse($id: Int!, $input: CourseUpdateInput!) {
+    updateCourse(id: $id, input: $input) {
+      id
+      code
+      name
+      status
+    }
+  }
+`;
+
+export const DELETE_COURSE_MUTATION = gql`
+  mutation DeleteCourse($id: Int!) {
+    deleteCourse(id: $id) {
+      deleted
+      id
+    }
+  }
+`;
+
+export const REGISTER_FOR_COURSE_MUTATION = gql`
+  mutation RegisterForCourse($courseId: Int!) {
+    registerForCourse(courseId: $courseId) {
+      id
+      courseId
+      status
+      progressPercent
+    }
+  }
+`;
+
+export const CREATE_ACTIVITY_MUTATION = gql`
+  mutation CreateActivity($courseId: Int!, $input: ActivityCreateInput!) {
+    createActivity(courseId: $courseId, input: $input) {
+      id
+      title
+    }
+  }
+`;
+
+export const SUBMIT_ACTIVITY_MUTATION = gql`
+  mutation SubmitActivity($activityId: Int!, $answers: [String!]!) {
+    submitActivity(activityId: $activityId, answers: $answers) {
+      id
+      status
+      courseProgressPercent
+    }
+  }
+`;
+
+export const GRADE_SUBMISSION_MUTATION = gql`
+  mutation GradeSubmission($submissionId: Int!, $marksAwarded: Float!, $feedback: String) {
+    gradeSubmission(submissionId: $submissionId, marksAwarded: $marksAwarded, feedback: $feedback) {
+      id
+      status
+      marksAwarded
+      feedback
+    }
+  }
+`;
+
+export const LIBRARY_BOOKS_QUERY = gql`
+  query LibraryBooks($subject: String, $search: String) {
+    libraryBooks(subject: $subject, search: $search) {
+      id
+      title
+      description
+      subject
+      departmentId
+      departmentName
+      fileName
+      fileSizeBytes
+      mimeType
+      uploadedBy
+      uploadedByName
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const UPDATE_LIBRARY_BOOK_MUTATION = gql`
+  mutation UpdateLibraryBook($id: Int!, $input: LibraryUpdateInput!) {
+    updateLibraryBook(id: $id, input: $input) {
+      id
+      title
+      subject
+    }
+  }
+`;
+
+export const DELETE_LIBRARY_BOOK_MUTATION = gql`
+  mutation DeleteLibraryBook($id: Int!) {
+    deleteLibraryBook(id: $id) {
+      deleted
+      id
+    }
+  }
+`;
+
+export const FEES_DASHBOARD_QUERY = gql`
+  query FeesDashboard {
+    feesDashboard {
+      summary {
+        totalAssigned
+        totalPaid
+        pendingCount
+        outstandingBalance
+      }
+      fees {
+        id
+        studentId
+        studentName
+        studentCode
+        assignedByName
+        title
+        description
+        amount
+        paidAmount
+        balanceDue
+        dueDate
+        status
+        createdAt
+      }
+      transactions {
+        id
+        receiptNumber
+        feeAssignmentId
+        feeTitle
+        studentId
+        studentName
+        amount
+        status
+        paymentMethodLabel
+        isSimulated
+        failureReason
+        createdAt
+      }
+    }
+  }
+`;
+
+export const CREATE_FEE_MUTATION = gql`
+  mutation CreateFeeAssignment($input: FeeCreateInput!) {
+    createFeeAssignment(input: $input) {
+      id
+      title
+      amount
+    }
+  }
+`;
+
+export const UPDATE_FEE_MUTATION = gql`
+  mutation UpdateFeeAssignment($id: Int!, $input: FeeUpdateInput!) {
+    updateFeeAssignment(id: $id, input: $input) {
+      id
+      title
+      amount
+      status
+    }
+  }
+`;
+
+export const PROCESS_DEMO_PAYMENT_MUTATION = gql`
+  mutation ProcessDemoPayment($feeId: Int!, $input: SimulatedPaymentInput!) {
+    processDemoPayment(feeId: $feeId, input: $input) {
+      paymentStatus
+      message
+      transaction {
+        id
+        receiptNumber
+        amount
+        status
+        isSimulated
+        failureReason
+        createdAt
+      }
+      fee {
+        id
+        paidAmount
+        balanceDue
+        status
+      }
+    }
+  }
+`;
+
+export const EXAMS_QUERY = gql`
+  query Exams {
+    exams {
+      id
+      courseId
+      courseCode
+      courseName
+      professorName
+      title
+      description
+      instructions
+      durationMinutes
+      startAt
+      endAt
+      isPublished
+      resultsPublished
+      questionCount
+      assignedCount
+      attemptCount
+      attemptId
+      attemptStatus
+      totalScore
+      maxScore
+      submittedAt
+      createdAt
+    }
+  }
+`;
+
+export const EXAM_DETAIL_QUERY = gql`
+  query Exam($id: Int!) {
+    exam(id: $id) {
+      id
+      courseId
+      courseCode
+      courseName
+      professorName
+      title
+      description
+      instructions
+      durationMinutes
+      startAt
+      endAt
+      isPublished
+      resultsPublished
+      assignedStudentIds
+      questions {
+        id
+        orderIndex
+        questionType
+        prompt
+        options
+        correctAnswer
+        marks
+      }
+      myAttempt {
+        id
+        status
+        startedAt
+        submittedAt
+        objectiveScore
+        subjectiveScore
+        totalScore
+        maxScore
+        evaluatedAt
+        answers {
+          id
+          questionId
+          answerText
+          isCorrect
+          marksAwarded
+          feedback
+        }
+      }
+      attempts {
+        id
+        studentId
+        studentName
+        studentCode
+        status
+        startedAt
+        submittedAt
+        objectiveScore
+        subjectiveScore
+        totalScore
+        maxScore
+        evaluatedAt
+        answers {
+          id
+          questionId
+          answerText
+          isCorrect
+          marksAwarded
+          feedback
+        }
+      }
+    }
+  }
+`;
+
+export const CREATE_EXAM_MUTATION = gql`
+  mutation CreateExam($input: ExamCreateInput!) {
+    createExam(input: $input) {
+      id
+      title
+    }
+  }
+`;
+
+export const UPDATE_EXAM_MUTATION = gql`
+  mutation UpdateExam($id: Int!, $input: ExamUpdateInput!) {
+    updateExam(id: $id, input: $input) {
+      id
+      title
+    }
+  }
+`;
+
+export const DELETE_EXAM_MUTATION = gql`
+  mutation DeleteExam($id: Int!) {
+    deleteExam(id: $id) {
+      deleted
+      id
+    }
+  }
+`;
+
+export const START_EXAM_ATTEMPT_MUTATION = gql`
+  mutation StartExamAttempt($examId: Int!) {
+    startExamAttempt(examId: $examId) {
+      id
+      status
+      startedAt
+    }
+  }
+`;
+
+export const SAVE_EXAM_PROGRESS_MUTATION = gql`
+  mutation SaveExamProgress($examId: Int!, $answers: [ExamAnswerInput!]!) {
+    saveExamProgress(examId: $examId, answers: $answers) {
+      saved
+      attemptId
+    }
+  }
+`;
+
+export const SUBMIT_EXAM_ATTEMPT_MUTATION = gql`
+  mutation SubmitExamAttempt($examId: Int!, $answers: [ExamAnswerInput!]!) {
+    submitExamAttempt(examId: $examId, answers: $answers) {
+      submitted
+      attemptStatus
+      attemptId
+    }
+  }
+`;
+
+export const EVALUATE_EXAM_ATTEMPT_MUTATION = gql`
+  mutation EvaluateExamAttempt($attemptId: Int!, $evaluations: [EvaluateAnswerInput!]!) {
+    evaluateExamAttempt(attemptId: $attemptId, evaluations: $evaluations) {
+      id
+      status
+      totalScore
+      maxScore
+    }
+  }
+`;
+
+export const PUBLISH_EXAM_RESULTS_MUTATION = gql`
+  mutation PublishExamResults($examId: Int!) {
+    publishExamResults(examId: $examId) {
+      resultsPublished
+      examId
+    }
+  }
+`;

@@ -47,6 +47,10 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
 
+      - name: Set up Cloud SDK
+        if: steps.gcp_check.outputs.configured == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
       - name: Configure Docker for Artifact Registry
         if: steps.gcp_check.outputs.configured == 'true'
         run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
@@ -68,6 +72,12 @@ jobs:
 
       - name: Deploy to GCP VM via gcloud compute ssh
         if: steps.gcp_check.outputs.configured == 'true'
+        env:
+          CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_DEPLOY_SA }}
         run: |
-          gcloud compute ssh "${{ vars.GCP_VM_NAME }}" --zone "${{ vars.GCP_ZONE }}" --command \
-            "sudo gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet && cd /opt/campusdesk/${ENV_NAME} && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml pull && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml up -d"
+          PROJECT_ID="$(echo '${{ vars.AR_REPO }}' | cut -d/ -f2)"
+          gcloud compute ssh "${{ vars.GCP_VM_NAME }}" \
+            --project "${PROJECT_ID}" \
+            --zone "${{ vars.GCP_ZONE }}" \
+            --quiet \
+            --command "sudo gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet && cd /opt/campusdesk/${ENV_NAME} && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml pull && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml up -d"

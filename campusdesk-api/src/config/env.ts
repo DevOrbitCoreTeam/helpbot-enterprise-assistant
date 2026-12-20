@@ -51,7 +51,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     nodeEnv,
     isProduction,
-    port: overrides.port ?? Number(process.env.PORT ?? 8100),
+    port: overrides.port ?? Number(process.env.PORT ?? 4000),
     host: overrides.host ?? process.env.HOST ?? "127.0.0.1",
     databaseUrl: overrides.databaseUrl ?? process.env.DATABASE_URL ?? "",
     secretKey,
@@ -71,7 +71,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     helpbotPublicBridgeUrl: (
       overrides.helpbotPublicBridgeUrl ??
       process.env.HELPBOT_PUBLIC_BRIDGE_URL ??
-      "http://127.0.0.1:8100/helpbot"
+      "http://127.0.0.1:4000/helpbot"
     ).replace(/\/+$/, ""),
     libraryUploadsDir: path.resolve(
       overrides.libraryUploadsDir ?? process.env.LIBRARY_UPLOADS_DIR ?? "./data/library_pdfs"

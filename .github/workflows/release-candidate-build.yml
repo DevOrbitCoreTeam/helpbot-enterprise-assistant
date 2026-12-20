@@ -113,6 +113,18 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Set up Python 3.11 (for legacy SQLite migration test)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Legacy Seed Python Dependencies
+        run: |
+          if [[ -f "campusdesk-demo/backend/requirements.txt" ]]; then
+            python -m pip install --upgrade pip
+            pip install -r campusdesk-demo/backend/requirements.txt
+          fi
+
       - name: Install, Migrate, Build & Test CampusDesk API
         working-directory: campusdesk-api
         env:
@@ -304,10 +316,10 @@ jobs:
 
           badge() {
             case "$1" in
-              success)   echo "![PASS](https://img.shields.io/badge/PASS-1f883d?style=flat-square)" ;;
-              skipped)   echo "![SKIPPED](https://img.shields.io/badge/SKIPPED-6e7781?style=flat-square)" ;;
-              cancelled) echo "![CANCELLED](https://img.shields.io/badge/CANCELLED-9a6700?style=flat-square)" ;;
-              *)         echo "![FAIL](https://img.shields.io/badge/FAIL-cf222e?style=flat-square)" ;;
+              success)   echo "[https://img.shields.io/badge/PASS-1f883d?style=flat-square]" ;;
+              skipped)   echo "[https://img.shields.io/badge/SKIPPED-6e7781?style=flat-square]" ;;
+              cancelled) echo "[https://img.shields.io/badge/CANCELLED-9a6700?style=flat-square]" ;;
+              *)         echo "[https://img.shields.io/badge/FAIL-cf222e?style=flat-square]" ;;
             esac
           }
 
@@ -351,7 +363,7 @@ jobs:
           {
             echo "# ${ENV_LABEL} Build Report"
             echo ""
-            echo "![BUILD](https://img.shields.io/badge/BUILD-${GATE_STATUS}-${GATE_COLOR}?style=for-the-badge) ![BRANCH](https://img.shields.io/badge/BRANCH-${BRANCH_BADGE}-${BRANCH_COLOR}?style=for-the-badge) ![TRIGGER](https://img.shields.io/badge/TRIGGER-${EVENT_BADGE}-6e7781?style=for-the-badge)"
+            echo "[https://img.shields.io/badge/BUILD-${GATE_STATUS}-${GATE_COLOR}?style=for-the-badge] [https://img.shields.io/badge/BRANCH-${BRANCH_BADGE}-${BRANCH_COLOR}?style=for-the-badge] [https://img.shields.io/badge/TRIGGER-${EVENT_BADGE}-6e7781?style=for-the-badge]"
             echo ""
             echo "## Pipeline Execution Flow"
             echo ""

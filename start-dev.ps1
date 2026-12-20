@@ -1,2 +1,7 @@
-# Delegates to scripts/start-dev.ps1 for the migrated React + Node/GraphQL + MySQL CampusDesk ERP stack.
-& (Join-Path $PSScriptRoot "scripts\start-dev.ps1")
+# Fast single-terminal launcher for CampusDesk in VS Code (no external windows).
+param(
+  [switch]$Migrate,
+  [switch]$NoWait
+)
+$ErrorActionPreference = "Continue"
+& (Join-Path $PSScriptRoot "scripts\start-dev.ps1") -Migrate:$Migrate -NoWait:$NoWait

@@ -1,0 +1,7 @@
+
+> campusdesk-api@1.0.0 dev
+> tsx watch src/index.ts
+
+CampusDesk GraphQL API running at http://127.0.0.1:4001/graphql (env=development)
+Terminate batch job (Y/N)? 3:47:49 PM [tsx] Previous process hasn't exited yet. Force killing...
+

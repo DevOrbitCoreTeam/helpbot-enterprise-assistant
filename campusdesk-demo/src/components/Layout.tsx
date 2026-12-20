@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@apollo/client";
 import { useAuth } from "../context/AuthContext";
 import { NOTIFICATIONS_QUERY } from "../graphql/operations";
@@ -442,19 +442,6 @@ export const Layout: React.FC = () => {
                   </div>
 
                   <div className="popover-list">
-                    <Link
-                      className="popover-action-btn"
-                      to="/profile"
-                      role="menuitem"
-                      onClick={() => setShowProfileMenu(false)}
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                        <circle cx="12" cy="7" r="4" />
-                      </svg>
-                      <span>My Profile</span>
-                    </Link>
-
                     <button
                       type="button"
                       className="popover-action-btn danger"

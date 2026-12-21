@@ -1,0 +1,123 @@
+{
+  "project": {
+    "name": "HelpBot Enterprise Assistant (CampusDesk ERP)",
+    "repository": "DevOrbitCoreTeam/helpbot-enterprise-assistant",
+    "source_branch": "Hotfix/Redact-Myprofile",
+    "primary_start_script_windows": "start-dev.ps1",
+    "primary_start_script_detail_windows": "scripts/start-dev.ps1",
+    "primary_stop_script_windows": "scripts/stop-dev.ps1",
+    "primary_setup_script_windows": "scripts/setup-dev.ps1",
+    "primary_health_script_windows": "scripts/health-check.ps1",
+    "primary_start_script_unix": "scripts/start-dev.sh",
+    "primary_stop_script_unix": "scripts/stop-dev.sh",
+    "docker_compose_file": "infrastructure/docker-compose.local.yml"
+  },
+  "services": [
+    {
+      "id": "mysql",
+      "name": "MySQL 8.0 Database",
+      "type": "database",
+      "required": true,
+      "independent_control": true,
+      "managed_via": "docker_compose",
+      "docker_service": "mysql",
+      "directory": "infrastructure",
+      "host": "127.0.0.1",
+      "port": 3306,
+      "url": "mysql://127.0.0.1:3306/campusdesk_dev",
+      "health_check": {
+        "type": "tcp",
+        "host": "127.0.0.1",
+        "port": 3306
+      },
+      "depends_on": []
+    },
+    {
+      "id": "campusdesk-api",
+      "name": "CampusDesk GraphQL API (Backend)",
+      "type": "backend",
+      "required": true,
+      "independent_control": true,
+      "managed_via": "node",
+      "docker_service": "campusdesk-api",
+      "directory": "campusdesk-api",
+      "host": "127.0.0.1",
+      "port": 4000,
+      "url": "http://127.0.0.1:4000/graphql",
+      "health_check": {
+        "type": "http",
+        "url": "http://127.0.0.1:4000/api/health",
+        "readiness_url": "http://127.0.0.1:4000/api/ready",
+        "expected_status": 200
+      },
+      "env_file": "campusdesk-api/.env",
+      "env_example": "campusdesk-api/.env.example",
+      "required_env_vars": [
+        "DATABASE_URL",
+        "PORT",
+        "CORS_ORIGINS",
+        "HELPBOT_INTERNAL_URL",
+        "HELPBOT_PUBLIC_BRIDGE_URL"
+      ],
+      "depends_on": ["mysql"]
+    },
+    {
+      "id": "campusdesk-demo",
+      "name": "CampusDesk React Frontend",
+      "type": "frontend",
+      "required": true,
+      "independent_control": true,
+      "managed_via": "node",
+      "docker_service": "campusdesk-frontend",
+      "directory": "campusdesk-demo",
+      "host": "127.0.0.1",
+      "port": 5173,
+      "docker_port": 8080,
+      "url": "http://127.0.0.1:5173",
+      "health_check": {
+        "type": "http",
+        "url": "http://127.0.0.1:5173",
+        "expected_status": 200
+      },
+      "env_file": "campusdesk-demo/.env",
+      "env_example": "campusdesk-demo/.env.example",
+      "required_env_vars": [
+        "VITE_GRAPHQL_URL",
+        "VITE_API_BASE_URL",
+        "VITE_HELPBOT_BRIDGE_URL"
+      ],
+      "depends_on": ["campusdesk-api"]
+    },
+    {
+      "id": "helpbot-service",
+      "name": "HelpBot AI Service",
+      "type": "python_service",
+      "required": false,
+      "independent_control": true,
+      "managed_via": "python",
+      "docker_service": "helpbot",
+      "directory": "helpbot-service",
+      "working_directory": "helpbot-service/backend",
+      "host": "127.0.0.1",
+      "port": 8200,
+      "url": "http://127.0.0.1:8200/api/health",
+      "health_check": {
+        "type": "http",
+        "url": "http://127.0.0.1:8200/api/health",
+        "expected_status": 200
+      },
+      "env_file": "helpbot-service/.env",
+      "env_example": "helpbot-service/.env.example",
+      "required_env_vars": [
+        "HELPBOT_AI_PROVIDER"
+      ],
+      "depends_on": []
+    }
+  ],
+  "requirements": {
+    "min_node_major": 18,
+    "recommended_node_major": 20,
+    "min_python_version": "3.10",
+    "ports_to_check": [3306, 4000, 5173, 8200]
+  }
+}

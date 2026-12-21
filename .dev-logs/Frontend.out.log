@@ -1,6 +1,9 @@
+Re-optimizing dependencies because lockfile has changed
 
-  [32m[1mVITE[22m v5.4.21[39m  [2mready in [0m[1m2465[22m[2m[0m ms[22m
+  [32m[1mVITE[22m v5.4.21[39m  [2mready in [0m[1m5228[22m[2m[0m ms[22m
 
   [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m5173[22m/[39m
 [2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
-Terminate batch job (Y/N)? 
+[2m8:45:42 PM[22m [36m[1m[vite][22m[39m [32mpage reload [39m[2mindex.html[22m
+[2m8:45:42 PM[22m [36m[1m[vite][22m[39m changed tsconfig file detected: C:\Users\panka\Desktop\polaris\helpbot-enterprise-assistant\campusdesk-demo\tsconfig.json - Clearing cache and forcing full-reload to ensure TypeScript is compiled with updated config values.
+[2m8:45:42 PM[22m [36m[1m[vite][22m[39m [32mvite.config.ts changed, restarting server...[39m

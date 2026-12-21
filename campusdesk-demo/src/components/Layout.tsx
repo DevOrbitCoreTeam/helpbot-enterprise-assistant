@@ -180,7 +180,6 @@ export const Layout: React.FC = () => {
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(user?.id));
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
 
@@ -194,7 +193,6 @@ export const Layout: React.FC = () => {
 
   useEffect(() => {
     setShowNotifications(false);
-    setShowProfileMenu(false);
     setMobileNavOpen(false);
   }, [location.pathname]);
 
@@ -203,13 +201,11 @@ export const Layout: React.FC = () => {
       if (!headerControlsRef.current) return;
       if (!headerControlsRef.current.contains(event.target as Node)) {
         setShowNotifications(false);
-        setShowProfileMenu(false);
       }
     };
     const handleGlobalKeydown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setShowNotifications(false);
-        setShowProfileMenu(false);
         setMobileNavOpen(false);
       }
     };
@@ -225,18 +221,6 @@ export const Layout: React.FC = () => {
 
   if (!user) return null;
 
-  const roleLabel =
-    user.role === "hod" ? "HOD" : user.role === "professor" ? "Professor" : "Student";
-
-  const userInitials = (() => {
-    const name = (user.fullName || user.username || "U").trim();
-    const parts = name.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    }
-    return name.slice(0, 2).toUpperCase();
-  })();
-
   const visibleNavItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
   const notifications = notifData?.notifications ?? [];
   const unreadNotifications = notifications.filter((n) => !readIds.has(n.id));
@@ -244,15 +228,9 @@ export const Layout: React.FC = () => {
   const toggleNotifications = () => {
     const next = !showNotifications;
     setShowNotifications(next);
-    setShowProfileMenu(false);
     if (next) {
       refetchNotifications().catch(() => {});
     }
-  };
-
-  const toggleProfileMenu = () => {
-    setShowProfileMenu((prev) => !prev);
-    setShowNotifications(false);
   };
 
   const goToNotification = (notification: NotificationItem) => {
@@ -264,7 +242,6 @@ export const Layout: React.FC = () => {
   };
 
   const handleLogout = async () => {
-    setShowProfileMenu(false);
     setShowNotifications(false);
     setMobileNavOpen(false);
     await logout();
@@ -413,52 +390,20 @@ export const Layout: React.FC = () => {
               )}
             </div>
 
-            {/* User Profile & Sign Out Menu */}
-            <div className="header-menu-anchor">
-              <button
-                type="button"
-                className="user-menu-btn"
-                aria-label="Account menu"
-                aria-expanded={showProfileMenu}
-                onClick={toggleProfileMenu}
-              >
-                <span className="user-avatar" aria-hidden="true">
-                  {userInitials}
-                </span>
-                <span className="user-menu-meta">
-                  <span className="user-menu-name">{user.fullName || "Account"}</span>
-                  <span className="user-menu-role">{roleLabel}</span>
-                </span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-
-              {showProfileMenu && (
-                <div className="header-popover compact" role="menu" aria-label="Account actions">
-                  <div className="popover-header">
-                    <span>{user.username || "Account"}</span>
-                    <span className="erp-badge erp-badge-info">{roleLabel}</span>
-                  </div>
-
-                  <div className="popover-list">
-                    <button
-                      type="button"
-                      className="popover-action-btn danger"
-                      role="menuitem"
-                      onClick={handleLogout}
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                        <polyline points="16 17 21 12 16 7" />
-                        <line x1="21" y1="12" x2="9" y2="12" />
-                      </svg>
-                      <span>Sign Out</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+            {/* Direct Log Out Button */}
+            <button
+              type="button"
+              className="user-menu-btn header-logout-btn"
+              aria-label="Log Out"
+              onClick={handleLogout}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <span>Log Out</span>
+            </button>
           </div>
         </header>
 

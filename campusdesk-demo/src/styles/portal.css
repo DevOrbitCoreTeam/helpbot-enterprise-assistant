@@ -608,6 +608,11 @@ input[type="radio"] {
   box-shadow: var(--erp-shadow-focus);
 }
 
+.header-logout-btn {
+  padding: 0 12px;
+  gap: 7px;
+}
+
 .user-avatar {
   width: 24px;
   height: 24px;

@@ -282,6 +282,7 @@ class ProcessManager:
                 "Bypass",
                 "-File",
                 str(script_path),
+                "-NoWait",
             ]
             if migrate:
                 cmd.append("-Migrate")

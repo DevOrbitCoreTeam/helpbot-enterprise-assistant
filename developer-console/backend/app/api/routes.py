@@ -37,10 +37,10 @@ def ping() -> dict[str, str]:
 
 
 @router.get("/overview")
-def get_overview(request: Request) -> dict[str, Any]:
+def get_overview(request: Request, force: bool = Query(default=False)) -> dict[str, Any]:
     state = request.app.state
-    req_report: RequirementsReport = state.requirements_checker.run_all()
-    docker_report: DockerDiagnosticsReport = state.docker_diagnostics.run_full_diagnostics()
+    docker_report: DockerDiagnosticsReport = state.docker_diagnostics.run_full_diagnostics(force=force, lite=True)
+    req_report: RequirementsReport = state.requirements_checker.run_all(force=force, docker_report=docker_report)
     services: list[ServiceRuntimeInfo] = state.service_monitor.get_all_services_status()
 
     api_env = parse_env_file(state.settings.repo_root / "campusdesk-api" / ".env") or parse_env_file(
@@ -74,13 +74,13 @@ def get_overview(request: Request) -> dict[str, Any]:
 
 
 @router.get("/requirements", response_model=RequirementsReport)
-def get_requirements(request: Request) -> RequirementsReport:
-    return request.app.state.requirements_checker.run_all()
+def get_requirements(request: Request, force: bool = Query(default=False)) -> RequirementsReport:
+    return request.app.state.requirements_checker.run_all(force=force)
 
 
 @router.get("/docker", response_model=DockerDiagnosticsReport)
-def get_docker_diagnostics(request: Request) -> DockerDiagnosticsReport:
-    return request.app.state.docker_diagnostics.run_full_diagnostics()
+def get_docker_diagnostics(request: Request, force: bool = Query(default=False)) -> DockerDiagnosticsReport:
+    return request.app.state.docker_diagnostics.run_full_diagnostics(force=force, lite=False)
 
 
 @router.get("/database/check")

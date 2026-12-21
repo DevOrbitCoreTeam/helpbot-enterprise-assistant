@@ -7,6 +7,8 @@ import platform
 import re
 import socket
 import sys
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -77,12 +79,21 @@ class RequirementsChecker:
         settings: ConsoleSettings,
         runner: SubprocessRunner,
         docker_diag: DockerDiagnostics,
+        cache_ttl_seconds: float = 30.0,
     ) -> None:
         self.settings = settings
         self.runner = runner
         self.docker_diag = docker_diag
+        self.cache_ttl_seconds = cache_ttl_seconds
+        self._lock = threading.Lock()
+        self._cached_report: tuple[float, RequirementsReport] | None = None
 
-    def run_all(self) -> RequirementsReport:
+    def run_all(self, *, force: bool = False, docker_report=None) -> RequirementsReport:
+        now_mono = time.monotonic()
+        if not force and docker_report is None:
+            with self._lock:
+                if self._cached_report is not None and (now_mono - self._cached_report[0]) < self.cache_ttl_seconds:
+                    return self._cached_report[1]
         now = datetime.now(timezone.utc).isoformat()
         items: list[RequirementItem] = []
 
@@ -98,7 +109,7 @@ class RequirementsChecker:
         items.append(self._check_helpbot_optional_venv(now))
 
         # Docker & WSL checks
-        docker_report = self.docker_diag.run_full_diagnostics()
+        docker_report = docker_report or self.docker_diag.run_full_diagnostics(force=force, lite=True)
         items.append(
             RequirementItem(
                 id="docker_cli",
@@ -177,7 +188,7 @@ class RequirementsChecker:
         mandatory_passed = sum(1 for i in mandatory_items if i.status == RequirementStatus.PASS)
         optional_passed = sum(1 for i in optional_items if i.status == RequirementStatus.PASS)
 
-        return RequirementsReport(
+        report = RequirementsReport(
             checked_at=now,
             all_mandatory_passed=(mandatory_passed == len(mandatory_items)),
             mandatory_passed=mandatory_passed,
@@ -186,6 +197,9 @@ class RequirementsChecker:
             optional_total=len(optional_items),
             items=items,
         )
+        with self._lock:
+            self._cached_report = (time.monotonic(), report)
+        return report
 
     def _check_git(self, now: str) -> RequirementItem:
         res = self.runner.run(["git", "--version"], timeout=6)
@@ -483,7 +497,7 @@ class RequirementsChecker:
         ports = self.settings.services_config.get("requirements", {}).get("ports_to_check", [3306, 4000, 5173, 8200])
         occupied = []
         for port in ports:
-            info = check_port_occupancy(int(port), self.runner)
+            info = check_port_occupancy(int(port), None)
             if info["in_use"]:
                 proc = f"{info['process_name']} (PID {info['pid']})" if info["pid"] else "unknown process"
                 occupied.append(f":{port} [{proc}]")

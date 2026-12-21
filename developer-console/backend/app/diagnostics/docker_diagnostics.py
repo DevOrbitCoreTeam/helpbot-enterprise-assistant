@@ -7,6 +7,8 @@ import os
 import platform
 import re
 import socket
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -102,13 +104,31 @@ class DockerDiagnostics:
         repo_root: Path,
         runner: SubprocessRunner,
         error_engine: ErrorDiagnosticsEngine | None = None,
+        cache_ttl_seconds: float = 30.0,
     ) -> None:
         self.repo_root = repo_root
         self.runner = runner
         self.error_engine = error_engine
         self.compose_file = self.repo_root / "infrastructure" / "docker-compose.local.yml"
+        self.cache_ttl_seconds = cache_ttl_seconds
+        self._lock = threading.Lock()
+        self._cached_report: tuple[float, bool, DockerDiagnosticsReport] | None = None
+        self._cached_containers: tuple[float, list[DockerContainerInfo]] | None = None
 
-    def run_full_diagnostics(self) -> DockerDiagnosticsReport:
+    def invalidate_cache(self) -> None:
+        with self._lock:
+            self._cached_report = None
+            self._cached_containers = None
+
+    def run_full_diagnostics(self, *, force: bool = False, lite: bool = False) -> DockerDiagnosticsReport:
+        now_mono = time.monotonic()
+        if not force:
+            with self._lock:
+                if self._cached_report is not None:
+                    ts, was_lite, report = self._cached_report
+                    # Reuse cached full report for lite calls, or same-mode report within TTL
+                    if (now_mono - ts) < self.cache_ttl_seconds and (not was_lite or lite):
+                        return report
         now = datetime.now(timezone.utc).isoformat()
         checks: list[DockerDiagnosticCheck] = []
         containers: list[DockerContainerInfo] = []
@@ -252,10 +272,11 @@ class DockerDiagnostics:
 
         # 6. Containers, Images, Networks, Volumes (only when Engine is reachable)
         if engine_reachable:
-            containers = self._inspect_containers()
-            images_summary = self._list_lines(["docker", "images", "--format", "{{.Repository}}:{{.Tag}} ({{.Size}})"])
-            networks = self._list_lines(["docker", "network", "ls", "--format", "{{.Name}} ({{.Driver}})"])
-            volumes = self._list_lines(["docker", "volume", "ls", "--format", "{{.Name}}"])
+            containers = self._inspect_containers(force=force)
+            if not lite:
+                images_summary = self._list_lines(["docker", "images", "--format", "{{.Repository}}:{{.Tag}} ({{.Size}})"])
+                networks = self._list_lines(["docker", "network", "ls", "--format", "{{.Name}} ({{.Driver}})"])
+                volumes = self._list_lines(["docker", "volume", "ls", "--format", "{{.Name}}"])
 
             failed_containers = [
                 c for c in containers
@@ -289,7 +310,7 @@ class DockerDiagnostics:
         # 7. Port mapping conflicts for local stack
         port_conflicts: list[dict[str, Any]] = []
         for port in (3306, 4000, 5173, 8080, 8200):
-            info = check_port_occupancy(port, self.runner)
+            info = check_port_occupancy(port, None if lite else self.runner)
             if info["in_use"]:
                 port_conflicts.append(info)
 
@@ -302,7 +323,7 @@ class DockerDiagnostics:
         else:
             overall = "Healthy"
 
-        return DockerDiagnosticsReport(
+        report = DockerDiagnosticsReport(
             checked_at=now,
             overall_status=overall,
             cli_available=cli_available,
@@ -318,6 +339,9 @@ class DockerDiagnostics:
             volumes=volumes[:30],
             port_conflicts=port_conflicts,
         )
+        with self._lock:
+            self._cached_report = (time.monotonic(), lite, report)
+        return report
 
     def _list_lines(self, cmd: list[str]) -> list[str]:
         res = self.runner.run(cmd, timeout=10)
@@ -325,7 +349,12 @@ class DockerDiagnostics:
             return []
         return [line.strip() for line in res.stdout.splitlines() if line.strip()]
 
-    def _inspect_containers(self) -> list[DockerContainerInfo]:
+    def _inspect_containers(self, *, force: bool = False) -> list[DockerContainerInfo]:
+        now_mono = time.monotonic()
+        if not force:
+            with self._lock:
+                if self._cached_containers is not None and (now_mono - self._cached_containers[0]) < 15.0:
+                    return self._cached_containers[1]
         containers: list[DockerContainerInfo] = []
         if self.compose_file.is_file():
             res = self.runner.run(
@@ -384,4 +413,6 @@ class DockerDiagnostics:
                             recent_logs=recent_logs,
                         )
                     )
+        with self._lock:
+            self._cached_containers = (time.monotonic(), containers)
         return containers

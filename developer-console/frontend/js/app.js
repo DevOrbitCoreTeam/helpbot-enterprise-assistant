@@ -80,10 +80,10 @@
     if (sectionId === "logs") renderLogs();
   }
 
-  async function loadOverview() {
+  async function loadOverview(force = false) {
     try {
       const [ov, services] = await Promise.all([
-        ConsoleAPI.get("/api/overview"),
+        ConsoleAPI.get(force ? "/api/overview?force=true" : "/api/overview"),
         ConsoleAPI.get("/api/services"),
       ]);
       state.mandatoryPassed = Boolean(ov.environment_ready);
@@ -143,11 +143,11 @@
     }
   }
 
-  async function loadRequirements() {
+  async function loadRequirements(force = false) {
     const tbody = document.getElementById("req-table-body");
     tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Validating environment...</td></tr>';
     try {
-      const report = await ConsoleAPI.get("/api/requirements");
+      const report = await ConsoleAPI.get(force ? "/api/requirements?force=true" : "/api/requirements");
       state.mandatoryPassed = Boolean(report.all_mandatory_passed);
       document.getElementById("btn-run-all").disabled = !state.mandatoryPassed;
       const pill = document.getElementById("req-summary-pill");
@@ -177,11 +177,11 @@
     }
   }
 
-  async function loadDocker() {
+  async function loadDocker(force = false) {
     const checksEl = document.getElementById("docker-checks-list");
     checksEl.innerHTML = '<div class="empty-state">Inspecting Docker CLI, Desktop, Engine, Compose, and WSL...</div>';
     try {
-      const report = await ConsoleAPI.get("/api/docker");
+      const report = await ConsoleAPI.get(force ? "/api/docker?force=true" : "/api/docker");
       const pill = document.getElementById("docker-status-pill");
       pill.outerHTML = `<span id="docker-status-pill">${statusPill(report.overall_status)}</span>`;
 
@@ -550,9 +550,9 @@
       );
     });
 
-    document.getElementById("btn-refresh-all").addEventListener("click", () => switchSection(state.activeSection));
-    document.getElementById("btn-retry-requirements").addEventListener("click", loadRequirements);
-    document.getElementById("btn-recheck-docker").addEventListener("click", loadDocker);
+    document.getElementById("btn-refresh-all").addEventListener("click", () => { if (state.activeSection === "overview") loadOverview(true); else if (state.activeSection === "requirements") loadRequirements(true); else if (state.activeSection === "docker") loadDocker(true); else switchSection(state.activeSection); });
+    document.getElementById("btn-retry-requirements").addEventListener("click", () => loadRequirements(true));
+    document.getElementById("btn-recheck-docker").addEventListener("click", () => loadDocker(true));
     document.getElementById("btn-refresh-services").addEventListener("click", loadServices);
     document.getElementById("btn-refresh-errors").addEventListener("click", loadErrors);
     document.getElementById("btn-refresh-env").addEventListener("click", loadEnvironment);

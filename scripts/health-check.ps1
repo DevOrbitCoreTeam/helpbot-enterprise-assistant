@@ -1,8 +1,8 @@
-$ErrorActionPreference = "Stop"
 param(
   [string]$ApiUrl = "http://127.0.0.1:4000",
   [string]$FrontendUrl = "http://127.0.0.1:5173"
 )
+$ErrorActionPreference = "Stop"
 
 Write-Host "Checking API health..."
 Invoke-RestMethod -Uri "$ApiUrl/api/health" | ConvertTo-Json -Compress

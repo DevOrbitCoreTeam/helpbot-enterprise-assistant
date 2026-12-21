@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpBot DevOps Console — Local Runtime Controller</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Console Navigation">
+      <div class="brand">
+        <div class="brand-badge">&gt;_</div>
+        <div>
+          <div class="brand-title">DevOps Console</div>
+          <div class="brand-sub">local-controller :: 127.0.0.1</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-section="overview">Overview</button>
+        <button class="nav-item" data-section="requirements">Requirements Check</button>
+        <button class="nav-item" data-section="docker">Docker &amp; WSL</button>
+        <button class="nav-item" data-section="services">Services &amp; Health</button>
+        <button class="nav-item" data-section="logs">Live Logs <span id="nav-error-badge" class="badge-count hidden">0</span></button>
+        <button class="nav-item" data-section="errors">Error Diagnostics <span id="nav-diag-badge" class="badge-count hidden">0</span></button>
+        <button class="nav-item" data-section="environment">Environment</button>
+        <button class="nav-item" data-section="configuration">Configuration</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="ws-indicator">
+          <span id="ws-dot" class="dot dot-warn"></span>
+          <span id="ws-label">ws://connecting...</span>
+        </div>
+        <div class="bind-note">LOOPBACK ONLY • TOKEN AUTH</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">Overview</h1>
+          <p id="page-subtitle" class="subtitle">Local runtime validation, Docker/WSL diagnostics, and service process telemetry</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-run-all" class="btn btn-primary" disabled title="Mandatory requirements must pass first">Run Project (Local)</button>
+          <button id="btn-start-mysql" class="btn btn-secondary">Start MySQL (Docker)</button>
+          <button id="btn-restart-all" class="btn btn-secondary">Restart All</button>
+          <button id="btn-stop-all" class="btn btn-danger">Stop All</button>
+          <button id="btn-refresh-all" class="btn btn-ghost">Refresh</button>
+        </div>
+      </header>
+
+      <div id="banner-area" class="banner hidden" role="status"></div>
+
+      <!-- 1. OVERVIEW -->
+      <section id="sec-overview" class="section active">
+        <div class="cards-grid" id="overview-kpis">
+          <div class="card"><div class="card-label">Environment Readiness</div><div class="card-value" id="ov-ready">Checking...</div><div class="card-meta" id="ov-ready-meta"></div></div>
+          <div class="card"><div class="card-label">Services Healthy</div><div class="card-value" id="ov-healthy">0 / 0</div><div class="card-meta" id="ov-counts-meta"></div></div>
+          <div class="card"><div class="card-label">Docker Engine</div><div class="card-value" id="ov-docker">Checking...</div><div class="card-meta" id="ov-docker-meta"></div></div>
+          <div class="card"><div class="card-label">MySQL 8.0</div><div class="card-value" id="ov-db">Checking...</div><div class="card-meta" id="ov-db-meta"></div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Last Startup Result</h2>
+            <div class="panel-actions">
+              <button class="btn btn-sm btn-secondary" id="btn-run-docker-stack">Run Full Docker Stack</button>
+              <button class="btn btn-sm btn-ghost" id="btn-recheck-db">Recheck DB</button>
+              <button class="btn btn-sm btn-ghost" id="btn-recheck-ports">Recheck Ports</button>
+            </div>
+          </div>
+          <div id="ov-last-startup" class="panel-body empty-state">No startup executed yet in this session.</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Service Telemetry</h2>
+            <button class="btn btn-sm btn-ghost" data-jump="services">Manage Services →</button>
+          </div>
+          <div id="ov-services-summary" class="panel-body"></div>
+        </div>
+      </section>
+
+      <!-- 2. REQUIREMENTS CHECK -->
+      <section id="sec-requirements" class="section">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Environment Validation Engine</h2>
+            <div class="panel-actions">
+              <span id="req-summary-pill" class="pill pill-neutral">Checking...</span>
+              <button id="btn-retry-requirements" class="btn btn-sm btn-primary">Retry Checks</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Requirement</th>
+                  <th>Scope</th>
+                  <th>Expected</th>
+                  <th>Detected</th>
+                  <th>Status</th>
+                  <th>Failure Reason &amp; Resolution</th>
+                </tr>
+              </thead>
+              <tbody id="req-table-body">
+                <tr><td colspan="6" class="empty-state">Running environment checks...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. DOCKER DIAGNOSTICS -->
+      <section id="sec-docker" class="section">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Docker &amp; WSL Diagnostics (Read-Only)</h2>
+            <div class="panel-actions">
+              <span id="docker-status-pill" class="pill pill-neutral">Checking...</span>
+              <button id="btn-recheck-docker" class="btn btn-sm btn-primary">Recheck Docker</button>
+            </div>
+          </div>
+          <div id="docker-checks-list" class="panel-body stack"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h2>Project Containers (infrastructure/docker-compose.local.yml)</h2></div>
+          <div id="docker-containers-list" class="panel-body stack"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header"><h2>Occupied Local Ports</h2></div>
+            <div id="docker-ports-list" class="panel-body"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h2>Images, Networks &amp; Volumes</h2></div>
+            <div id="docker-resources-list" class="panel-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. APPLICATION SERVICES -->
+      <section id="sec-services" class="section">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Discovered Repository Services</h2>
+            <div class="panel-actions">
+              <button id="btn-refresh-services" class="btn btn-sm btn-primary">Refresh Health Checks</button>
+            </div>
+          </div>
+          <div id="services-cards" class="panel-body stack"></div>
+        </div>
+      </section>
+
+      <!-- 5. LIVE LOGS -->
+      <section id="sec-logs" class="section">
+        <div class="panel log-panel">
+          <div class="panel-header log-toolbar">
+            <div class="filter-group">
+              <button class="btn btn-xs filter-lvl active" data-level="ALL">ALL</button>
+              <button class="btn btn-xs filter-lvl" data-level="INFO">INFO</button>
+              <button class="btn btn-xs filter-lvl" data-level="WARNING">WARNING</button>
+              <button class="btn btn-xs filter-lvl" data-level="ERROR">ERROR</button>
+              <button class="btn btn-xs filter-lvl" data-level="DEBUG">DEBUG</button>
+              <select id="log-service-filter" class="select-input" aria-label="Filter by service">
+                <option value="all">All Services</option>
+                <option value="console">console</option>
+                <option value="all-local">all-local</option>
+                <option value="mysql">mysql</option>
+                <option value="campusdesk-api">campusdesk-api</option>
+                <option value="campusdesk-demo">campusdesk-demo</option>
+                <option value="helpbot-service">helpbot-service</option>
+                <option value="docker">docker</option>
+              </select>
+              <input id="log-search-input" type="search" class="text-input" placeholder="grep logs..." />
+            </div>
+            <div class="panel-actions">
+              <button id="btn-log-latest-err" class="btn btn-xs btn-danger">Latest Failure</button>
+              <button id="btn-log-copy" class="btn btn-xs btn-secondary">Copy</button>
+              <button id="btn-log-download" class="btn btn-xs btn-secondary">Download</button>
+              <button id="btn-log-clear" class="btn btn-xs btn-ghost">Clear</button>
+            </div>
+          </div>
+          <div id="log-terminal" class="log-terminal" role="log" aria-live="polite">
+            <div class="log-empty">Waiting for log stream...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. ERROR DIAGNOSTICS -->
+      <section id="sec-errors" class="section">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Deterministic Error Diagnostics</h2>
+            <div class="panel-actions">
+              <button id="btn-refresh-errors" class="btn btn-sm btn-secondary">Refresh</button>
+              <button id="btn-clear-errors" class="btn btn-sm btn-ghost">Clear History</button>
+            </div>
+          </div>
+          <div id="errors-list" class="panel-body stack">
+            <div class="empty-state">No failures recorded.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. ENVIRONMENT INFO -->
+      <section id="sec-environment" class="section">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Host &amp; Repository Environment</h2>
+            <button id="btn-refresh-env" class="btn btn-sm btn-secondary">Refresh</button>
+          </div>
+          <div id="env-info-body" class="panel-body stack"></div>
+        </div>
+      </section>
+
+      <!-- 8. CONFIGURATION -->
+      <section id="sec-configuration" class="section">
+        <div class="panel">
+          <div class="panel-header"><h2>Security Posture &amp; Service Registry</h2></div>
+          <div id="config-body" class="panel-body stack"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3 id="modal-title">Confirm Action</h3>
+      <p id="modal-message"></p>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-ghost">Cancel</button>
+        <button id="modal-confirm" class="btn btn-danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

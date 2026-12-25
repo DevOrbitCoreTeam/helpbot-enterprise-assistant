@@ -27,6 +27,8 @@ COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/dist ./dist
+COPY campusdesk-api/data/library_pdfs/Algorithms_Reference_Guide.pdf ./data/library_pdfs/Algorithms_Reference_Guide.pdf
+COPY campusdesk-api/data/library_pdfs ./uploads/library_pdfs
 
 RUN mkdir -p /app/uploads/library_pdfs && chown -R node:node /app
 USER node

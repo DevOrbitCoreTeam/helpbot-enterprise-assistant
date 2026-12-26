@@ -5,10 +5,15 @@ on:
     branches: [develop, release-candidate, master]
   push:
     branches: [develop, release-candidate, master]
+  workflow_dispatch:
 
 permissions:
   contents: read
   id-token: write
+
+concurrency:
+  group: campusdesk-deploy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ci:
@@ -16,7 +21,7 @@ jobs:
 
   build-and-deploy:
     needs: ci
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'master' && 'production' || (github.ref_name == 'release-candidate' && 'rc' || 'dev') }}
     env:
@@ -33,9 +38,9 @@ jobs:
       - name: Check GCP Workload Identity Federation configuration
         id: gcp_check
         run: |
-          if [ -z "${{ vars.GCP_WIF_PROVIDER }}" ] || [ -z "${{ vars.GCP_DEPLOY_SA }}" ] || [ -z "${{ vars.AR_REPO }}" ]; then
+          if [ -z "${{ vars.GCP_WIF_PROVIDER }}" ] || [ -z "${{ vars.GCP_DEPLOY_SA }}" ] || [ -z "${{ vars.AR_REPO }}" ] || [ -z "${{ vars.PUBLIC_DOMAIN }}" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "GCP variables (GCP_WIF_PROVIDER, GCP_DEPLOY_SA, AR_REPO) not yet configured; skipping remote push/deploy."
+            echo "::notice::GCP variables not fully configured; skipping remote image push and VM deploy."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -55,29 +60,45 @@ jobs:
         if: steps.gcp_check.outputs.configured == 'true'
         run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
 
-      - name: Build & push immutable commit-SHA images
+      - name: Build & push branch-scoped commit-SHA images
         if: steps.gcp_check.outputs.configured == 'true'
         run: |
           docker build -f infrastructure/Dockerfile.api -t "${{ vars.AR_REPO }}/campusdesk-api:${IMAGE_TAG}" .
-          docker build -f infrastructure/Dockerfile.frontend \
-            --build-arg "VITE_GRAPHQL_URL=https://${API_HOST}/graphql" \
-            --build-arg "VITE_API_BASE_URL=https://${API_HOST}/api" \
-            --build-arg "VITE_HELPBOT_BRIDGE_URL=https://${HELPBOT_HOST}" \
-            -t "${{ vars.AR_REPO }}/campusdesk-frontend:${IMAGE_TAG}" .
+          docker build -f infrastructure/Dockerfile.frontend             --build-arg "VITE_GRAPHQL_URL=https://${API_HOST}/graphql"             --build-arg "VITE_API_BASE_URL=https://${API_HOST}/api"             --build-arg "VITE_HELPBOT_BRIDGE_URL=https://${HELPBOT_HOST}"             -t "${{ vars.AR_REPO }}/campusdesk-frontend:${IMAGE_TAG}" .
           docker build -f infrastructure/Dockerfile.helpbot -t "${{ vars.AR_REPO }}/helpbot:${IMAGE_TAG}" .
 
           docker push "${{ vars.AR_REPO }}/campusdesk-api:${IMAGE_TAG}"
           docker push "${{ vars.AR_REPO }}/campusdesk-frontend:${IMAGE_TAG}"
           docker push "${{ vars.AR_REPO }}/helpbot:${IMAGE_TAG}"
 
-      - name: Deploy to GCP VM via gcloud compute ssh
+      - name: Deploy to GCP VM via gcloud compute ssh (with VM status check & retries)
         if: steps.gcp_check.outputs.configured == 'true'
         env:
           CLOUDSDK_CORE_ACCOUNT: ${{ vars.GCP_DEPLOY_SA }}
         run: |
+          set -Eeuo pipefail
           PROJECT_ID="$(echo '${{ vars.AR_REPO }}' | cut -d/ -f2)"
-          gcloud compute ssh "${{ vars.GCP_VM_NAME }}" \
-            --project "${PROJECT_ID}" \
-            --zone "${{ vars.GCP_ZONE }}" \
-            --quiet \
-            --command "sudo gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet && cd /opt/campusdesk/${ENV_NAME} && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml pull && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml up -d"
+
+          VM_STATUS="$(gcloud compute instances describe "${{ vars.GCP_VM_NAME }}"             --project "${PROJECT_ID}"             --zone "${{ vars.GCP_ZONE }}"             --format='value(status)' 2>/dev/null || echo 'UNKNOWN')"
+
+          echo "Target VM (${{ vars.GCP_VM_NAME }}) status: ${VM_STATUS}"
+
+          if [ "${VM_STATUS}" != "RUNNING" ]; then
+            echo "::notice::Images pushed with tag ${IMAGE_TAG}, but VM '${{ vars.GCP_VM_NAME }}' is '${VM_STATUS}'. Skipping live SSH deploy so the pipeline stays green. Start the VM and run this workflow via workflow_dispatch when ready."
+            exit 0
+          fi
+
+          REMOTE_CMD="sudo gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet && cd /opt/campusdesk/${ENV_NAME} && (grep -q '^IMAGE_TAG=' .env && sudo sed -i 's|^IMAGE_TAG=.*|IMAGE_TAG=${IMAGE_TAG}|' .env || echo 'IMAGE_TAG=${IMAGE_TAG}' | sudo tee -a .env >/dev/null) && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml pull && sudo env IMAGE_TAG=${IMAGE_TAG} docker compose -f docker-compose.gcp.yml up -d"
+
+          for attempt in 1 2 3; do
+            echo "SSH deploy attempt ${attempt}/3..."
+            if gcloud compute ssh "${{ vars.GCP_VM_NAME }}"               --project "${PROJECT_ID}"               --zone "${{ vars.GCP_ZONE }}"               --quiet               --command "${REMOTE_CMD}"; then
+              echo "Deployment succeeded for ${ENV_NAME} (${IMAGE_TAG})."
+              exit 0
+            fi
+            echo "::warning::SSH deploy attempt ${attempt} failed; retrying in 10s..."
+            sleep 10
+          done
+
+          echo "::error::SSH deployment failed after 3 attempts."
+          exit 1

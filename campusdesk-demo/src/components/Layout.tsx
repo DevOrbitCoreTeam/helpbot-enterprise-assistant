@@ -220,6 +220,12 @@ export const Layout: React.FC = () => {
   const pageTitle = useMemo(() => resolvePageTitle(location.pathname), [location.pathname]);
 
   if (!user) return null;
+  const roleLabel =
+    user.role === "hod"
+      ? "HOD"
+      : user.role === "professor"
+        ? "Professor"
+        : "Student";
 
   const visibleNavItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
   const notifications = notifData?.notifications ?? [];

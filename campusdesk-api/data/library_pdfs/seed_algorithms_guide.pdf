@@ -1,20 +1,134 @@
 %PDF-1.4
-1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
-2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
-3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
-4 0 obj << /Length 96 >> stream
-BT /F1 16 Tf 72 720 Td (CampusDesk Academic Library - Algorithms & Data Structures Guide) Tj ET
-endstream endobj
-5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 910 >>
+stream
+BT
+/F1 18 Tf
+54 744 Td
+(Complexity Analysis) Tj
+/F1 10 Tf
+0 -24 Td
+(Big O describes how resource use grows with input size; constants and lower-order terms are omitted.) Tj
+0 -18 Td
+(Let n be the number of items and m the number of graph edges.) Tj
+0 -18 Td
+(Array indexing: O\(1\). Linear search: O\(n\).) Tj
+0 -18 Td
+(Binary search on sorted data: O\(log n\) time and O\(1\) extra space.) Tj
+0 -18 Td
+(Merge sort: O\(n log n\) time and O\(n\) auxiliary space.) Tj
+0 -18 Td
+(Quicksort: O\(n log n\) average time, O\(n^2\) worst-case time.) Tj
+0 -18 Td
+(A single loop over n items is O\(n\); nested independent loops are often O\(n^2\).) Tj
+0 -18 Td
+(For sequential phases, add costs and keep the dominant growth term.) Tj
+0 -18 Td
+(For recursive algorithms, write a recurrence and account for work per level.) Tj
+0 -18 Td
+(Choose an algorithm using both time and space needs, not asymptotic time alone.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 1042 >>
+stream
+BT
+/F1 18 Tf
+54 744 Td
+(Trees) Tj
+/F1 10 Tf
+0 -24 Td
+(A tree is a connected, acyclic structure of nodes and edges.) Tj
+0 -18 Td
+(The root has no parent; leaves have no children. Height is the longest root-to-leaf path.) Tj
+0 -18 Td
+(A binary search tree orders keys: left subtree keys are smaller, right subtree keys larger.) Tj
+0 -18 Td
+(BST search, insertion, and deletion take O\(h\), where h is the tree height.) Tj
+0 -18 Td
+(A balanced BST has height O\(log n\); a skewed BST can have height O\(n\).) Tj
+0 -18 Td
+(AVL trees keep subtree heights balanced and use rotations after updates.) Tj
+0 -18 Td
+(AVL search, insertion, and deletion are O\(log n\); rotations take O\(1\) each.) Tj
+0 -18 Td
+(Inorder traversal visits BST keys in sorted order; preorder visits parent first.) Tj
+0 -18 Td
+(Postorder visits children first. Each depth-first traversal takes O\(n\) time.) Tj
+0 -18 Td
+(Breadth-first traversal uses a queue and takes O\(n\) time and O\(w\) space,) Tj
+0 -18 Td
+(where w is the maximum number of nodes at any one level.) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 1086 >>
+stream
+BT
+/F1 18 Tf
+54 744 Td
+(Shortest Paths) Tj
+/F1 10 Tf
+0 -24 Td
+(Represent a weighted graph with vertices V and edges E; store a parent per vertex to rebuild paths.) Tj
+0 -18 Td
+(For unweighted graphs, breadth-first search finds shortest paths in O\(V + E\) time.) Tj
+0 -18 Td
+(Dijkstra's algorithm requires non-negative edge weights.) Tj
+0 -18 Td
+(With adjacency lists and a binary heap, it runs in O\(\(V + E\) log V\) time.) Tj
+0 -18 Td
+(Bellman-Ford supports negative edges and runs in O\(VE\) time.) Tj
+0 -18 Td
+(A further relaxation after V - 1 passes detects a reachable negative-weight cycle.) Tj
+0 -18 Td
+(Floyd-Warshall computes all-pairs shortest paths in O\(V^3\) time and O\(V^2\) space.) Tj
+0 -18 Td
+(Its dynamic-programming step allows each vertex in turn as an intermediate point.) Tj
+0 -18 Td
+(Use Dijkstra for a single source with non-negative weights; use Bellman-Ford when) Tj
+0 -18 Td
+(negative edges may occur; use Floyd-Warshall when all-pairs results are needed.) Tj
+0 -18 Td
+(A negative cycle means no finite shortest path exists for affected vertex pairs.) Tj
+ET
+endstream
+endobj
 xref
-0 6
+0 10
 0000000000 65535 f 
-0000000009 00000 n 
-0000000058 00000 n 
-0000000115 00000 n 
-0000000241 00000 n 
-0000000387 00000 n 
-trailer << /Size 6 /Root 1 0 R >>
+0000000015 00000 n 
+0000000064 00000 n 
+0000000133 00000 n 
+0000000203 00000 n 
+0000000329 00000 n 
+0000001290 00000 n 
+0000001416 00000 n 
+0000002510 00000 n 
+0000002636 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
 startxref
-455
+3774
 %%EOF

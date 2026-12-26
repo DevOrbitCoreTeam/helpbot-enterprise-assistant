@@ -1,166 +1,93 @@
-# How to Run CampusDesk ERP & HelpBot
+# CampusDesk Local Run Guide (`release-candidate` — Windows PowerShell)
 
-A simple guide for developers and testers to set up and run the project locally.
+## Prerequisites
 
----
-
-## 1. Quick Setup (First-Time Run)
-
-The fastest way to run the entire stack (Frontend, GraphQL API, MySQL 8.0, and HelpBot) is with **Docker Desktop**.
-
-### Step 1: Clone the repository
-
-```bash
-git clone https://github.com/DevOrbitCoreTeam/helpbot-enterprise-assistant.git
-cd helpbot-enterprise-assistant
-```
-
-### Step 2: (Optional) Set HelpBot Gemini API key
-
-If you want to test AI responses in HelpBot, create a `.env` file in the `infrastructure/` folder (or export `GEMINI_API_KEY` in your terminal):
-
-```env
-GEMINI_API_KEY=your_gemini_api_key_here
-```
-
-*(You can skip this step if you only need to test the CampusDesk ERP.)*
-
-### Step 3: Build and start all services
-
-Make sure **Docker Desktop** is open and running, then execute:
-
-```bash
-docker compose -f infrastructure/docker-compose.local.yml up -d --build
-```
-
-Wait about **20–30 seconds** on the first run while MySQL initializes, Prisma creates the tables, and the default test accounts are seeded automatically.
-
-### Step 4: Verify everything is running
-
-```bash
-docker compose -f infrastructure/docker-compose.local.yml ps
-```
-
-All four containers (`mysql`, `helpbot`, `campusdesk-api`, `campusdesk-frontend`) should show **Up** / **Healthy**.
-
-### Step 5: Open the application
-
-Go to **<http://127.0.0.1:8080>** in your browser and sign in with a test account below.
+* **Node.js 20+**
+* **Git**
+* **Docker Desktop** (open and running)
+* **VS Code** integrated **PowerShell** terminal
 
 ---
 
-## 2. Software & Technologies Required
+## First-Time Setup (One-Time Only)
 
-### Required (Recommended Docker Setup)
+1. **Clone and switch to `release-candidate`** *(skip `git clone` if you already have the repository)*:
 
-| Software | Minimum Version | Purpose |
-| --- | --- | --- |
-| **Git** | Any recent version | Clone and manage the repository |
-| **Docker Desktop** | Latest (includes Docker Compose v2) | Runs MySQL, API, Frontend, and HelpBot in containers |
-| **Web Browser** | Chrome / Edge / Firefox | Access the CampusDesk web portal |
+   ```powershell
+   git clone -b release-candidate https://github.com/DevOrbitCoreTeam/helpbot-enterprise-assistant.git
+   cd helpbot-enterprise-assistant
+   ```
 
-> **Windows Note:** If WSL 2 fails on your machine, install Docker Desktop using **All-users installation** with the **Docker VMM** backend.
+2. **Allow the PowerShell scripts to run** *(only needed once if Windows blocks unsigned scripts)*:
 
-### Required Only for Manual (Non-Docker) Development
+   ```powershell
+   Unblock-File .\start-dev.ps1, .\scripts\*.ps1
+   ```
 
-If you prefer running services directly on your machine without Docker, you will need:
+3. **Start local MySQL in Docker** *(wait \~20 seconds for first-time MySQL initialization)*:
 
-* **Node.js** `20.x` (includes `npm`) — for `campusdesk-api` and `campusdesk-demo`
-* **Python** `3.11+` — for `helpbot-service`
-* **MySQL Server** `8.0` — primary relational database
-* **MySQL Workbench** or **DBeaver** *(optional)* — GUI client to inspect MySQL tables
+   ```powershell
+   docker compose -f infrastructure\docker-compose.local.yml up -d mysql
+   Start-Sleep -Seconds 20
+   ```
 
-### Project Technology Stack
+4. **Install dependencies, create `.env` files, migrate, and seed demo data:**
 
-| Service | Folder | Tech Stack |
-| --- | --- | --- |
-| **Frontend Portal** | `campusdesk-demo/` | React 18, TypeScript, Vite, Apollo Client |
-| **ERP Backend API** | `campusdesk-api/` | Node.js 20, TypeScript, Express, Apollo GraphQL, Prisma ORM |
-| **Database** | Docker (`mysql:8.0`) | MySQL 8.0 |
-| **HelpBot Assistant** | `helpbot-service/` | Python 3.11, FastAPI, Uvicorn |
+   ```powershell
+   .\scripts\setup-dev.ps1
+   ```
 
----
+5. **Start Backend & Frontend in the same VS Code terminal:**
 
-## 3. Seeded Test Accounts
-
-These accounts are created automatically on first startup in development mode:
-
-| Role | Username | Email | Password |
-| --- | --- | --- | --- |
-| **HOD (Admin)** | `hod.admin` | `hod@campusdesk.edu` | `HodPass@2026` |
-| **Professor** | `prof.navarro` | `elena.navarro@campusdesk.edu` | `ProfPass@2026` |
-| **Student** | `stu.mayachen` | `maya.chen@campusdesk.edu` | `StudentPass@2026` |
+   ```powershell
+   .\start-dev.ps1
+   ```
 
 ---
 
-## 4. Local URLs & Ports
+## Every Time After That (Daily Run)
 
-| Service | URL / Port | Notes |
-| --- | --- | --- |
-| **CampusDesk Frontend** | `http://127.0.0.1:8080` | Main ERP web portal |
-| **GraphQL API** | `http://127.0.0.1:4000/graphql` | Apollo GraphQL endpoint |
-| **API Health Check** | `http://127.0.0.1:4000/api/health` | Returns JSON health status |
-| **MySQL Database** | `127.0.0.1:3306` | DB: `campusdesk_dev`, User: `campusdesk`, Pass: `campusdesk_dev_pw` |
-| **HelpBot Service** | Internal Docker port `8200` | Proxied through `http://127.0.0.1:4000/helpbot` |
+1. Make sure **Docker Desktop** is open, then run from the repository root in VS Code PowerShell:
 
----
+   ```powershell
+   docker compose -f infrastructure\docker-compose.local.yml up -d mysql
+   .\start-dev.ps1
+   ```
 
-## 5. Daily Commands
+2. Keep that VS Code terminal open while using the app.
 
-| Task | Command |
-| --- | --- |
-| **Start project (after first setup)** | `docker compose -f infrastructure/docker-compose.local.yml up -d` |
-| **Stop project (keeps DB data)** | `docker compose -f infrastructure/docker-compose.local.yml down` |
-| **Rebuild after code changes** | `docker compose -f infrastructure/docker-compose.local.yml up -d --build` |
-| **View live logs (all services)** | `docker compose -f infrastructure/docker-compose.local.yml logs -f` |
-| **View API logs only** | `docker compose -f infrastructure/docker-compose.local.yml logs -f campusdesk-api` |
-| **Fresh DB reset (wipes data & re-seeds)** | `docker compose -f infrastructure/docker-compose.local.yml down -v && docker compose -f infrastructure/docker-compose.local.yml up -d --build` |
+3. To stop all services cleanly, press **`Ctrl+C`** in the terminal or run:
 
----
+   ```powershell
+   .\scripts\stop-dev.ps1
+   ```
 
-## 6. Running Automated Tests (Developers & QA)
+### Optional Utility Commands
 
-### Frontend Tests (`campusdesk-demo`)
+* **Apply new migrations & re-seed after pulling updates:**
 
-```bash
-cd campusdesk-demo
-npm ci
-npm run typecheck
-npm test
-npm run build
-```
-
-### Backend API Tests (`campusdesk-api`)
-
-Requires MySQL 8.0 running (you can start only the MySQL container with `docker compose -f infrastructure/docker-compose.local.yml up -d mysql`):
-
-```bash
-cd campusdesk-api
-npm ci
-npx prisma generate
-npx prisma migrate deploy
-npm run typecheck
-npm test
-```
-
-### HelpBot Tests (`helpbot-service`)
-
-```bash
-cd helpbot-service
-pip install -r requirements.txt pytest
-PYTHONPATH=backend:. pytest -q
-```
-
----
-
-## 7. Quick Troubleshooting
-
-* **"Failed to connect to the docker API"**: Open **Docker Desktop** and wait until the bottom-left status indicator turns green.
-* **Login fails with a fetch / network error**: Check `docker compose -f infrastructure/docker-compose.local.yml logs campusdesk-api` to make sure the API printed `CampusDesk GraphQL API running at http://0.0.0.0:4000/graphql`.
-* **Prisma `Error: P3009` (failed migration in database)**: Reset the local MySQL volume and restart:
-
-  ```bash
-  docker compose -f infrastructure/docker-compose.local.yml down -v
-  docker compose -f infrastructure/docker-compose.local.yml up -d --build
+  ```powershell
+  .\start-dev.ps1 -Migrate
   ```
-* **Port `3306`, `4000`, or `8080` already in use**: Stop any local MySQL or Node process using that port, or change the left-hand host port in `infrastructure/docker-compose.local.yml`.
+* **Check API, Frontend, and HelpBot Bridge health:**
+
+  ```powershell
+  .\scripts\health-check.ps1
+  ```
+
+---
+
+## Local URLs & Demo Accounts
+
+| Service | Default URL |
+| --- | --- |
+| Frontend (React) | `http://127.0.0.1:5173` *(or the fallback port printed in the terminal banner)* |
+| Backend (GraphQL) | `http://127.0.0.1:4000/graphql` *(or the fallback port printed in the terminal banner)* |
+| Backend Health | `http://127.0.0.1:4000/api/health` |
+| HelpBot Bridge | `http://127.0.0.1:4000/helpbot` |
+
+### Seeded Demo Credentials
+
+* **HOD:** `hod.admin` / `HodPass@2026`
+* **Professor:** `prof.navarro` / `ProfPass@2026`
+* **Student:** `stu.mayachen` / `StudentPass@2026`

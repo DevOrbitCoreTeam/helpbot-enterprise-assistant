@@ -99,6 +99,14 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Set up Python 3.11 for legacy ERP migration test
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install legacy ERP backend dependencies
+        run: python -m pip install -r campusdesk-demo/backend/requirements.txt
+
       - name: Set up Node.js 20 (With NPM Cache)
         if: hashFiles('campusdesk-api/package-lock.json') != ''
         uses: actions/setup-node@v4

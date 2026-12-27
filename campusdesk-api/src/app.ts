@@ -53,7 +53,14 @@ export async function createApp(options: {
       },
       credentials: true,
       methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+      allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-Requested-With",
+        "X-HelpBot-Tenant-Id",
+        "X-HelpBot-User-Id",
+        "X-HelpBot-User-Role",
+      ],
     })
   );
 

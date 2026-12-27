@@ -2,7 +2,8 @@
 # Uses immutable commit-SHA image tags pushed to Artifact Registry.
 # Required env vars (injected via GCP Secret Manager / .env on VM):
 #   AR_REPO, IMAGE_TAG, ENV_NAME (dev|rc|prod), PUBLIC_DOMAIN (<YOUR_DOMAIN.me>),
-#   DATABASE_URL, ALLOWED_ORIGINS, HELPBOT_PUBLIC_BRIDGE_URL, GEMINI_API_KEY
+#   DATABASE_URL, ERP_SECRET_KEY, CORS_ORIGINS, COOKIE_DOMAIN,
+#   HELPBOT_PUBLIC_BRIDGE_URL, GEMINI_API_KEY
 services:
   helpbot:
     image: ${AR_REPO}/helpbot:${IMAGE_TAG}
@@ -18,17 +19,24 @@ services:
   campusdesk-api:
     image: ${AR_REPO}/campusdesk-api:${IMAGE_TAG}
     restart: always
+    depends_on:
+      helpbot:
+        condition: service_healthy
     networks:
       - campusdesk_internal
     ports:
       - "127.0.0.1:${API_HOST_PORT:-4000}:4000"
     environment:
       NODE_ENV: production
+      HOST: "0.0.0.0"
       PORT: "4000"
       DATABASE_URL: ${DATABASE_URL}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
-      SESSION_COOKIE_SECURE: "true"
-      SESSION_COOKIE_SAMESITE: "lax"
+      ERP_SECRET_KEY: ${ERP_SECRET_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      COOKIE_SECURE: "true"
+      COOKIE_SAME_SITE: "lax"
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      TENANT_ID: ${TENANT_ID:-campusdesk}
       HELPBOT_INTERNAL_URL: http://helpbot:8200
       HELPBOT_PUBLIC_BRIDGE_URL: ${HELPBOT_PUBLIC_BRIDGE_URL}
       LIBRARY_UPLOADS_DIR: /app/uploads/library_pdfs
@@ -38,6 +46,9 @@ services:
   campusdesk-frontend:
     image: ${AR_REPO}/campusdesk-frontend:${IMAGE_TAG}
     restart: always
+    depends_on:
+      campusdesk-api:
+        condition: service_healthy
     networks:
       - campusdesk_internal
     ports:

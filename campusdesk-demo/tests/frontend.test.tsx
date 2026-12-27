@@ -11,6 +11,7 @@ import {
 import {
   mapErpRoleToHelpBotRole,
   mountHelpBotWidget,
+  syncHelpBotRoute,
   unmountHelpBotWidget,
 } from "../src/integrations/helpbot-loader";
 import { CAMPUSDESK_TOKENS } from "../src/theme/tokens";
@@ -24,6 +25,7 @@ interface SampleRow {
 describe("CampusDesk React Frontend", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     unmountHelpBotWidget();
   });
 
@@ -95,5 +97,93 @@ describe("CampusDesk React Frontend", () => {
       "http://127.0.0.1:4000/helpbot/api/widget-config",
       expect.objectContaining({ credentials: "include" })
     );
+  });
+
+  it("mounts <helpbot-assistant> custom element once, configures verified bridge, syncs route changes, and unmounts cleanly", async () => {
+    const configureSpy = vi.fn().mockResolvedValue(undefined);
+    const contextHolder: { provider?: () => Record<string, string> } = {};
+
+    if (!customElements.get("helpbot-assistant")) {
+      class MockHelpBotAssistant extends HTMLElement {
+        configure(
+          config: Record<string, unknown>,
+          contextProvider: () => Record<string, string>
+        ) {
+          contextHolder.provider = contextProvider;
+          return configureSpy(config, contextProvider);
+        }
+      }
+      customElements.define("helpbot-assistant", MockHelpBotAssistant);
+    }
+
+    const mockConfigFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        api_base_url: "https://rc-helpbot.example.com",
+        widget_script_url: "https://rc-helpbot.example.com/widget/src/helpbot-widget.js",
+        widget_title: "HelpBot Support Assistant",
+        accent_color: "#d95d24",
+        identity_mode: "verified-bridge",
+      }),
+    } as unknown as Response);
+
+    const user = {
+      id: 1,
+      role: "hod" as const,
+      fullName: "Dr. Elena Vance",
+      username: "hod.admin",
+    };
+
+    const result = await mountHelpBotWidget(user, "/dashboard", {
+      bridgeUrl: "https://rc-helpbot.example.com",
+      fetchImpl: mockConfigFetch,
+    });
+
+    expect(result.status).toBe("mounted");
+    expect(document.querySelectorAll("helpbot-assistant").length).toBe(1);
+    expect(configureSpy).toHaveBeenCalledTimes(1);
+    expect(configureSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        api_base_url: "https://rc-helpbot.example.com",
+        identity_mode: "verified-bridge",
+      }),
+      expect.any(Function)
+    );
+    expect(contextHolder.provider?.()).toEqual(
+      expect.objectContaining({
+        tenant_id: "campusdesk",
+        user_id: "hod-1",
+        role: "admin",
+        current_route: "/dashboard",
+        module_id: "dashboard",
+      })
+    );
+
+    // Calling mount again must NOT duplicate the custom element
+    const secondResult = await mountHelpBotWidget(user, "/dashboard", {
+      bridgeUrl: "https://rc-helpbot.example.com",
+      fetchImpl: mockConfigFetch,
+    });
+    expect(secondResult.status).toBe("mounted");
+    expect(document.querySelectorAll("helpbot-assistant").length).toBe(1);
+
+    // Route sync updates host context and dispatches helpbot:context-changed
+    const contextChangedSpy = vi.fn();
+    window.addEventListener("helpbot:context-changed", contextChangedSpy);
+    syncHelpBotRoute(user, "/library");
+    expect(contextChangedSpy).toHaveBeenCalledTimes(1);
+    expect(contextHolder.provider?.()).toEqual(
+      expect.objectContaining({
+        current_route: "/library",
+        module_id: "library",
+      })
+    );
+    window.removeEventListener("helpbot:context-changed", contextChangedSpy);
+
+    // Unmount removes <helpbot-assistant>
+    unmountHelpBotWidget();
+    expect(document.querySelectorAll("helpbot-assistant").length).toBe(0);
+    expect(window.__CAMPUSDESK_HELPBOT_MOUNTED__).toBe(false);
   });
 });

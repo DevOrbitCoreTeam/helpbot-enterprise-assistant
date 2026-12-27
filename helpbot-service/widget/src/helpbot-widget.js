@@ -201,7 +201,13 @@ export class HelpBotAssistantElement extends HTMLElement {
 
     this._client = new HelpBotApiClient(
       this._config.api_base_url,
-      enrichedContextProvider
+      enrichedContextProvider,
+      {
+        credentials:
+          this._config.identity_mode === "verified-bridge"
+            ? "include"
+            : "same-origin",
+      }
     );
 
     if (

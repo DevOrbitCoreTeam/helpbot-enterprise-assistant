@@ -7,10 +7,12 @@ export class HelpBotApiClient {
   /**
    * @param {string} apiBaseUrl - Base URL of the HelpBot service (e.g. http://127.0.0.1:8200)
    * @param {() => Record<string, string>} getContext - Host adapter callback returning approved context
+   * @param {{ credentials?: RequestCredentials }} [clientOptions] - Optional fetch credentials mode ("same-origin" default for standalone; "include" for verified cross-origin bridge)
    */
-  constructor(apiBaseUrl, getContext) {
+  constructor(apiBaseUrl, getContext, clientOptions = {}) {
     this.apiBaseUrl = String(apiBaseUrl || "").replace(/\/+$/, "");
     this.getContext = typeof getContext === "function" ? getContext : () => ({});
+    this.credentials = clientOptions.credentials || "same-origin";
   }
 
   _buildHeaders(extra = {}) {
@@ -28,6 +30,7 @@ export class HelpBotApiClient {
 
   async _request(path, options = {}) {
     const response = await fetch(`${this.apiBaseUrl}${path}`, {
+      credentials: this.credentials,
       ...options,
       headers: this._buildHeaders(options.headers || {}),
     });

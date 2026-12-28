@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@apollo/client";
 import { useAuth } from "../context/AuthContext";
 import { FEES_DASHBOARD_QUERY } from "../graphql/operations";
+import { FeesDashboardSkeleton } from "../components/Skeletons";
 
 interface FeeRow {
   id: number;
@@ -56,10 +57,7 @@ export const FeesPage: React.FC = () => {
         </div>
       )}
       {loading && !data ? (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading fee records...</span>
-        </div>
+        <FeesDashboardSkeleton canManage={canManage} />
       ) : data ? (
         <>
           <div className="kpi-grid">

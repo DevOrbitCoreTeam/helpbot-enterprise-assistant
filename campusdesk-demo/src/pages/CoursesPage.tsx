@@ -8,6 +8,7 @@ import {
 } from "../graphql/operations";
 import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { TableSkeleton } from "../components/Skeletons";
 
 interface CourseRow {
   id: number;
@@ -104,10 +105,21 @@ export const CoursesPage: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="loading-state" role="status" aria-live="polite">
-            <span className="spinner" aria-hidden="true" />
-            <span>Loading courses...</span>
-          </div>
+          <TableSkeleton
+            ariaLabel="Loading courses"
+            rows={5}
+            columns={[
+              { label: "Code", kind: "pill" },
+              { label: "Course Name", kind: "two-line" },
+              { label: "Professor", kind: "text" },
+              { label: "Duration", kind: "text", width: "86px" },
+              role === "student"
+                ? { label: "Progress", kind: "progress" }
+                : { label: "Enrolled", kind: "numeric", className: "col-numeric" },
+              { label: "Status", kind: "badge" },
+              { label: "Actions", kind: "actions", className: "col-action", actionCount: canManage ? 3 : 2 },
+            ]}
+          />
         ) : courses.length === 0 ? (
           <div className="empty-state">No courses found.</div>
         ) : (

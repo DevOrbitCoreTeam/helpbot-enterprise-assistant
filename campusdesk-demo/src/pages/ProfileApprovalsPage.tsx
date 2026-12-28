@@ -8,6 +8,7 @@ import {
   REOPEN_PROFILE_MUTATION,
 } from "../graphql/operations";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { TableSkeleton } from "../components/Skeletons";
 
 interface ProfileReviewRow {
   id: number;
@@ -179,10 +180,18 @@ export const ProfileApprovalsPage: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="loading-state" role="status" aria-live="polite">
-            <span className="spinner" aria-hidden="true" />
-            <span>Loading profiles...</span>
-          </div>
+          <TableSkeleton
+            ariaLabel="Loading profiles"
+            rows={5}
+            columns={[
+              { label: "Type", kind: "text", width: "74px" },
+              { label: "ID Code", kind: "pill" },
+              { label: "Name & Email", kind: "two-line" },
+              { label: "Department / Details", kind: "two-line" },
+              { label: "Status", kind: "badge" },
+              { label: "Workflow Actions", kind: "actions", className: "col-action", actionCount: 3 },
+            ]}
+          />
         ) : profiles.length === 0 ? (
           <div className="empty-state">No profiles match the selected filters.</div>
         ) : (

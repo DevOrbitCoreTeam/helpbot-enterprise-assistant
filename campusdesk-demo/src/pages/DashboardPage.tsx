@@ -2,8 +2,11 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@apollo/client";
 import { DASHBOARD_SUMMARY_QUERY } from "../graphql/operations";
+import { useAuth } from "../context/AuthContext";
+import { DashboardSkeleton } from "../components/Skeletons";
 
 export const DashboardPage: React.FC = () => {
+  const { user } = useAuth();
   const { data, loading, error } = useQuery(DASHBOARD_SUMMARY_QUERY);
   const summary = data?.dashboardSummary;
 
@@ -15,12 +18,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {loading && (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading dashboard metrics...</span>
-        </div>
-      )}
+      {loading && <DashboardSkeleton kpiCount={user?.role === "hod" ? 8 : 4} />}
 
       {!loading && summary && summary.role === "hod" && (
         <>

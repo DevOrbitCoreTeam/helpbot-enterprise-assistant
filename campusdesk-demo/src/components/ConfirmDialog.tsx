@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
+import { ConfirmDialogLoadingSkeleton } from "./Skeletons";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -88,12 +89,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 {errorMessage}
               </p>
             )}
-            {busy && (
-              <div className="confirm-dialog-loading" role="status" aria-live="polite">
-                <span className="spinner" aria-hidden="true" />
-                <span>{loadingText}</span>
-              </div>
-            )}
+            {busy && <ConfirmDialogLoadingSkeleton label={loadingText} />}
           </div>
 
           <footer className="confirm-dialog-actions">

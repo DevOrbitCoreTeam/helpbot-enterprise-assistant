@@ -8,6 +8,7 @@ import {
 } from "../graphql/operations";
 import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { TableSkeleton } from "../components/Skeletons";
 
 interface UserRow {
   id: number;
@@ -131,10 +132,20 @@ export const UsersPage: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="loading-state" role="status" aria-live="polite">
-            <span className="spinner" aria-hidden="true" />
-            <span>Loading user accounts...</span>
-          </div>
+          <TableSkeleton
+            ariaLabel="Loading user accounts"
+            rows={6}
+            columns={[
+              { label: "Code", kind: "pill" },
+              { label: "Full Name", kind: "text" },
+              { label: "Username / Email", kind: "two-line" },
+              { label: "Role", kind: "text", width: "74px" },
+              { label: "Department", kind: "text" },
+              { label: "Profile", kind: "badge" },
+              { label: "Account", kind: "badge", width: "74px" },
+              { label: "Actions", kind: "actions", className: "col-action", actionCount: 3 },
+            ]}
+          />
         ) : users.length === 0 ? (
           <div className="empty-state">No user accounts match your filter.</div>
         ) : (

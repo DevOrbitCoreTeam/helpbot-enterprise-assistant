@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ExamEvaluateSkeleton } from "../components/Skeletons";
 import { useMutation, useQuery } from "@apollo/client";
 import {
   EVALUATE_EXAM_ATTEMPT_MUTATION,
@@ -135,10 +136,7 @@ export const ExamEvaluatePage: React.FC = () => {
         </div>
       )}
       {loading && !exam ? (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading examination attempts...</span>
-        </div>
+        <ExamEvaluateSkeleton />
       ) : exam ? (
         <section className="card">
           <div className="card-header">

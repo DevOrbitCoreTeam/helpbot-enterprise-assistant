@@ -7,6 +7,7 @@ import {
   SUBMIT_MY_PROFILE_MUTATION,
 } from "../graphql/operations";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ProfileSkeleton } from "../components/Skeletons";
 
 function statusClass(st: string): string {
   if (st === "Approved") return "erp-badge-success";
@@ -56,12 +57,7 @@ export const ProfilePage: React.FC = () => {
           {successMsg}
         </div>
       )}
-      {loading && (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading profile...</span>
-        </div>
-      )}
+      {loading && <ProfileSkeleton />}
 
       {!loading && profile && (
         <>

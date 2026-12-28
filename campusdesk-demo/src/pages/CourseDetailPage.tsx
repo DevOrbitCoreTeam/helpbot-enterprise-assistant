@@ -9,6 +9,7 @@ import {
   SUBMIT_ACTIVITY_MUTATION,
 } from "../graphql/operations";
 import { useAuth } from "../context/AuthContext";
+import { CourseDetailSkeleton } from "../components/Skeletons";
 
 interface ActivitySubmission {
   id: number;
@@ -189,12 +190,7 @@ export const CourseDetailPage: React.FC = () => {
           {successMsg}
         </div>
       )}
-      {loading && (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading course workspace...</span>
-        </div>
-      )}
+      {loading && <CourseDetailSkeleton />}
 
       {!loading && course && (
         <>

@@ -207,23 +207,6 @@
   background: var(--cd-danger-bg);
 }
 
-.cd-grid-skeleton-bar {
-  height: 14px;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #eceae6 25%, #f5f4f1 50%, #eceae6 75%);
-  background-size: 200% 100%;
-  animation: cd-shimmer 1.2s infinite;
-}
-
-@keyframes cd-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
 /* Mobile responsive stacked card fallback */
 .cd-grid-mobile-cards {
   display: none;

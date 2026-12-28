@@ -1,0 +1,175 @@
+/* ==========================================================================
+   CampusDesk Enterprise ERP — Layout-Matched Skeleton Loaders
+   ========================================================================== */
+
+:root {
+  --erp-skeleton-base: #ece7e1;
+  --erp-skeleton-highlight: #f7f4f0;
+  --erp-skeleton-dark-base: rgba(255, 255, 255, 0.08);
+  --erp-skeleton-dark-highlight: rgba(255, 255, 255, 0.16);
+}
+
+@keyframes erp-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.erp-skeleton {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--erp-radius-md);
+  background: linear-gradient(
+    90deg,
+    var(--erp-skeleton-base) 25%,
+    var(--erp-skeleton-highlight) 50%,
+    var(--erp-skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: erp-skeleton-shimmer 1.4s var(--erp-ease) infinite;
+}
+
+.erp-skeleton--dark {
+  background: linear-gradient(
+    90deg,
+    var(--erp-skeleton-dark-base) 25%,
+    var(--erp-skeleton-dark-highlight) 50%,
+    var(--erp-skeleton-dark-base) 75%
+  );
+  background-size: 200% 100%;
+}
+
+.erp-skeleton--pill {
+  border-radius: var(--erp-radius-pill);
+}
+
+.erp-skeleton--circle {
+  border-radius: 50%;
+}
+
+.erp-skeleton--inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erp-skeleton {
+    animation: none;
+    background: var(--erp-skeleton-base);
+  }
+  .erp-skeleton--dark {
+    background: var(--erp-skeleton-dark-base);
+  }
+}
+
+/* Stack & Flex Helpers for Skeleton Compositions */
+.erp-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--erp-space-2);
+}
+
+.erp-skeleton-stack-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--erp-space-3);
+}
+
+.erp-skeleton-stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--erp-space-4);
+}
+
+.erp-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--erp-space-2);
+  flex-wrap: wrap;
+}
+
+.erp-skeleton-row-end {
+  justify-content: flex-end;
+}
+
+/* Confirm Dialog Inline Busy Skeleton */
+.confirm-dialog-loading-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--erp-border-subtle);
+  border-radius: var(--erp-radius-md);
+  background-color: var(--erp-surface-subtle);
+}
+
+.confirm-dialog-loading-label {
+  font-size: var(--erp-text-xs);
+  font-weight: 500;
+  color: var(--erp-text-secondary);
+}
+
+/* App Shell Skeleton Overrides */
+.erp-skeleton-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--erp-space-3);
+  padding: 10px 12px;
+  border-radius: var(--erp-radius-md);
+}
+
+.erp-skeleton-sidebar-footer {
+  margin-top: auto;
+  padding: var(--erp-space-3);
+  border-radius: var(--erp-radius-md);
+  background-color: var(--erp-sidebar-elevated);
+  border: 1px solid var(--erp-sidebar-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Table Skeleton Cell Alignment */
+.erp-skeleton-table td {
+  vertical-align: middle;
+}
+
+.erp-skeleton-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 120px;
+}
+
+/* Exam Option Skeleton Card */
+.erp-skeleton-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--erp-border);
+  border-radius: var(--erp-radius-md);
+  background-color: var(--erp-surface);
+  margin-bottom: 10px;
+}
+
+/* DataGrid Skeleton Responsive Rules */
+.cd-grid-skeleton-mobile {
+  display: none;
+  padding: 0.75rem;
+  gap: 0.75rem;
+  flex-direction: column;
+}
+
+@media (max-width: 768px) {
+  .cd-grid-skeleton-table-wrap {
+    display: none;
+  }
+  .cd-grid-skeleton-mobile {
+    display: flex;
+  }
+}

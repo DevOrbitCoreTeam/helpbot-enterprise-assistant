@@ -4,6 +4,7 @@ import { ApolloProvider } from "@apollo/client";
 import { apolloClient } from "./graphql/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { Layout } from "./components/Layout";
+import { AppShellSkeleton, LoginSkeleton } from "./components/Skeletons";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -30,12 +31,7 @@ const RequireAuth: React.FC<{
 }> = ({ roles, children }) => {
   const { user, loading } = useAuth();
   if (loading) {
-    return (
-      <div className="loading-state" role="status" aria-live="polite">
-        <span className="spinner" aria-hidden="true" />
-        <span>Loading CampusDesk...</span>
-      </div>
-    );
+    return <AppShellSkeleton />;
   }
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -49,12 +45,7 @@ const RequireAuth: React.FC<{
 const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
-    return (
-      <div className="loading-state" role="status" aria-live="polite">
-        <span className="spinner" aria-hidden="true" />
-        <span>Loading CampusDesk...</span>
-      </div>
-    );
+    return <LoginSkeleton />;
   }
   if (user) {
     return <Navigate to="/dashboard" replace />;

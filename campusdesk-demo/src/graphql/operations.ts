@@ -88,8 +88,80 @@ export const DASHBOARD_SUMMARY_QUERY = gql`
         managedExams
         registeredCourses
         completedActivities
+        totalActivities
+        pendingActivities
         assignedExams
+        openExams
+        libraryBookCount
         outstandingBalance
+        totalFeeItems
+        pendingFeeCount
+        partialFeeCount
+        overdueFeeCount
+        paidReceiptCount
+      }
+      studentDashboard {
+        profile {
+          status
+          completionPercent
+          completedFields
+          totalFields
+          photoUrl
+          academicYear
+          program
+          rejectionReason
+          submittedAt
+          reviewedAt
+        }
+        academicYear
+        courseCodes
+        averageCourseProgress
+        activeCourses {
+          id
+          code
+          name
+          professorName
+          departmentName
+          academicYear
+          duration
+          registrationStatus
+          progressPercent
+          completedActivities
+          totalActivities
+        }
+        nextActivity {
+          id
+          courseId
+          courseCode
+          title
+          deadline
+        }
+        nextExamTitle
+        nextExamAt
+        feePaymentStatus
+        nextFeeDueDate
+        upcomingItems {
+          id
+          type
+          title
+          subtitle
+          dueAt
+          dueLabel
+          module
+          priority
+          statusLabel
+          route
+        }
+        announcements {
+          id
+          title
+          description
+          publishedAt
+          isNew
+          category
+          priority
+          route
+        }
       }
     }
   }

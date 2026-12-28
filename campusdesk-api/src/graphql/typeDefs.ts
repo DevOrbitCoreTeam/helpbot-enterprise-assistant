@@ -109,14 +109,98 @@ export const typeDefs = `#graphql
     managedExams: Int
     registeredCourses: Int
     completedActivities: Int
+    totalActivities: Int
+    pendingActivities: Int
     assignedExams: Int
+    openExams: Int
+    libraryBookCount: Int
     outstandingBalance: Float
+    totalFeeItems: Int
+    pendingFeeCount: Int
+    partialFeeCount: Int
+    overdueFeeCount: Int
+    paidReceiptCount: Int
+  }
+
+  type StudentDashboardProfile {
+    status: String!
+    completionPercent: Int!
+    completedFields: Int!
+    totalFields: Int!
+    photoUrl: String!
+    academicYear: String
+    program: String
+    rejectionReason: String
+    submittedAt: String
+    reviewedAt: String
+  }
+
+  type StudentDashboardCourse {
+    id: Int!
+    code: String!
+    name: String!
+    professorName: String!
+    departmentName: String
+    academicYear: String!
+    duration: String!
+    registrationStatus: String!
+    progressPercent: Int!
+    completedActivities: Int!
+    totalActivities: Int!
+  }
+
+  type StudentDashboardNextActivity {
+    id: Int!
+    courseId: Int!
+    courseCode: String!
+    title: String!
+    deadline: String
+  }
+
+  type StudentDashboardScheduleItem {
+    id: String!
+    type: String!
+    title: String!
+    subtitle: String
+    dueAt: String
+    dueLabel: String!
+    module: String!
+    priority: String!
+    statusLabel: String!
+    route: String!
+  }
+
+  type StudentDashboardAnnouncement {
+    id: String!
+    title: String!
+    description: String!
+    publishedAt: String!
+    isNew: Boolean!
+    category: String!
+    priority: String!
+    route: String!
+  }
+
+  type StudentDashboardDetails {
+    profile: StudentDashboardProfile!
+    academicYear: String
+    courseCodes: [String!]!
+    activeCourses: [StudentDashboardCourse!]!
+    averageCourseProgress: Int!
+    nextActivity: StudentDashboardNextActivity
+    nextExamTitle: String
+    nextExamAt: String
+    feePaymentStatus: String!
+    nextFeeDueDate: String
+    upcomingItems: [StudentDashboardScheduleItem!]!
+    announcements: [StudentDashboardAnnouncement!]!
   }
 
   type DashboardSummary {
     role: UserRole!
     profileStatus: String
     metrics: DashboardMetrics!
+    studentDashboard: StudentDashboardDetails
   }
 
   type UserRecord {

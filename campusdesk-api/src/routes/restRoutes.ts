@@ -5,6 +5,7 @@ import type { AppConfig } from "../config/env.js";
 import { AppError } from "../security/errors.js";
 import { requireAuth, requireRoles, resolveUserFromRequest } from "../security/session.js";
 import * as libraryService from "../services/libraryService.js";
+import * as profileService from "../services/profileService.js";
 
 export function createRestRouter(prisma: PrismaClient, config: AppConfig): Router {
   const router = Router();
@@ -12,6 +13,11 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: (config.maxPdfMb + 1) * 1024 * 1024 },
+  });
+
+  const profilePhotoUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: (config.maxProfilePhotoMb + 1) * 1024 * 1024 },
   });
 
   router.get("/health", (_req: Request, res: Response) => {
@@ -93,6 +99,87 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
         return;
       }
       res.status(500).json({ error: "Failed to serve library document." });
+    }
+  });
+
+
+  router.post(
+    "/profile/photo",
+    (req: Request, res: Response, next) => {
+      profilePhotoUpload.single("file")(req, res, (err: unknown) => {
+        if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
+          res.status(413).json({
+            error: `Profile photo exceeds maximum size of ${config.maxProfilePhotoMb} MB.`,
+            code: "BAD_USER_INPUT",
+          });
+          return;
+        }
+        if (err) {
+          res.status(400).json({ error: "Invalid photo upload request." });
+          return;
+        }
+        next();
+      });
+    },
+    async (req: Request, res: Response) => {
+      try {
+        const user = await resolveUserFromRequest(req, prisma, config);
+        const actor = requireAuth(user);
+
+        if (!req.file) {
+          throw new AppError("BAD_USER_INPUT", "Image file (JPG or PNG) is required.");
+        }
+
+        const profile = await profileService.uploadMyProfilePhoto(prisma, config, actor, {
+          originalName: req.file.originalname,
+          mimeType: req.file.mimetype,
+          buffer: req.file.buffer,
+        });
+        res.status(200).json({ profile, photoUrl: profile.photoUrl });
+      } catch (err) {
+        if (err instanceof AppError) {
+          res.status(err.httpStatus).json({ error: err.message, code: err.code });
+          return;
+        }
+        res.status(500).json({ error: "Failed to upload profile photo." });
+      }
+    }
+  );
+
+  router.delete("/profile/photo", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const actor = requireAuth(user);
+      const profile = await profileService.removeMyProfilePhoto(prisma, config, actor);
+      res.status(200).json({ profile });
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to remove profile photo." });
+    }
+  });
+
+  router.get("/profile/photo/:fileName", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      requireAuth(user);
+
+      const fileName = String(req.params.fileName || "");
+      const { filePath, mimeType } = await profileService.resolveProfilePhotoFile(
+        config,
+        fileName
+      );
+      res.setHeader("Content-Type", mimeType);
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.sendFile(filePath);
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to load profile photo." });
     }
   });
 

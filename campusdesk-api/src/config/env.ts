@@ -19,7 +19,9 @@ export interface AppConfig {
   helpbotInternalUrl: string;
   helpbotPublicBridgeUrl: string;
   libraryUploadsDir: string;
+  profilePhotosDir: string;
   maxPdfMb: number;
+  maxProfilePhotoMb: number;
   loginRateLimitMax: number;
   loginRateLimitWindowMs: number;
 }
@@ -76,7 +78,16 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     libraryUploadsDir: path.resolve(
       overrides.libraryUploadsDir ?? process.env.LIBRARY_UPLOADS_DIR ?? "./data/library_pdfs"
     ),
+    profilePhotosDir: path.resolve(
+      overrides.profilePhotosDir ??
+        process.env.PROFILE_PHOTOS_DIR ??
+        path.join(
+          overrides.libraryUploadsDir ?? process.env.LIBRARY_UPLOADS_DIR ?? "./data/library_pdfs",
+          "profile_photos"
+        )
+    ),
     maxPdfMb: overrides.maxPdfMb ?? Number(process.env.MAX_PDF_MB ?? 10),
+    maxProfilePhotoMb: overrides.maxProfilePhotoMb ?? Number(process.env.MAX_PROFILE_PHOTO_MB ?? 5),
     loginRateLimitMax: overrides.loginRateLimitMax ?? Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
     loginRateLimitWindowMs:
       overrides.loginRateLimitWindowMs ?? Number(process.env.LOGIN_RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),

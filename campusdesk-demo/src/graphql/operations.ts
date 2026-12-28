@@ -206,6 +206,7 @@ export const MY_PROFILE_QUERY = gql`
       isEditable
       submittedAt
       reviewedAt
+      updatedAt
       assignedCourses {
         id
         code
@@ -228,8 +229,11 @@ export const UPDATE_MY_PROFILE_MUTATION = gql`
     updateMyProfile(input: $input) {
       id
       fullName
+      photoUrl
+      bio
       status
       isEditable
+      updatedAt
     }
   }
 `;

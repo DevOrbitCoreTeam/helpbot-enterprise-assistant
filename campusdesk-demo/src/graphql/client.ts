@@ -124,3 +124,46 @@ export async function fetchLibraryPdfBlobUrl(bookId: number, download = false): 
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
+
+export function resolveProfilePhotoUrl(photoUrl?: string | null): string | null {
+  const trimmed = (photoUrl || "").trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/profile/photo/")) {
+    return `${API_BASE_URL.replace(/\/+$/, "")}${trimmed}`;
+  }
+  if (trimmed.startsWith("/api/profile/photo/")) {
+    return `${API_BASE_URL.replace(/\/api\/?$/, "")}${trimmed}`;
+  }
+  return trimmed;
+}
+
+export async function uploadProfilePhoto(file: File): Promise<{ photoUrl: string }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/profile/photo`, {
+    method: "POST",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to upload profile photo." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to upload profile photo.");
+  }
+  return payload;
+}
+
+export async function removeProfilePhoto(): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/profile/photo`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Failed to remove profile photo." }));
+    throw new Error(payload.error || "Failed to remove profile photo.");
+  }
+}

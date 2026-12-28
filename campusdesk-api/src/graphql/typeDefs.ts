@@ -181,6 +181,7 @@ export const typeDefs = `#graphql
     isEditable: Boolean!
     submittedAt: String
     reviewedAt: String
+    updatedAt: String
     assignedCourses: [AssignedCourseBrief!]!
     history: [ProfileApprovalHistoryItem!]!
   }

@@ -1,4 +1,8 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
 import type { PrismaClient, ProfileApprovalAction, ProfileStatus, ProfileType } from "@prisma/client";
+import type { AppConfig } from "../config/env.js";
 import { z } from "zod";
 import { AppError } from "../security/errors.js";
 import type { AuthenticatedUser } from "../security/session.js";
@@ -76,6 +80,7 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
       isEditable: sp.status === "Draft" || sp.status === "Rejected",
       submittedAt: sp.submittedAt?.toISOString() ?? null,
       reviewedAt: sp.reviewedAt?.toISOString() ?? null,
+      updatedAt: sp.updatedAt.toISOString(),
       assignedCourses: [],
       history: history.map((h) => ({
         id: h.id,
@@ -146,6 +151,7 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
       isEditable: pp.status === "Draft" || pp.status === "Rejected",
       submittedAt: pp.submittedAt?.toISOString() ?? null,
       reviewedAt: pp.reviewedAt?.toISOString() ?? null,
+      updatedAt: pp.updatedAt.toISOString(),
       assignedCourses,
       history: history.map((h) => ({
         id: h.id,
@@ -159,6 +165,11 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
       })),
     };
   }
+
+  const hodUser = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { updatedAt: true },
+  });
 
   return {
     id: 0,
@@ -188,6 +199,7 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
     isEditable: false,
     submittedAt: null,
     reviewedAt: null,
+    updatedAt: hodUser?.updatedAt?.toISOString() ?? null,
     assignedCourses: [],
     history: [],
   };
@@ -456,4 +468,213 @@ export async function transitionProfileByHod(
   });
 
   return result;
+}
+
+const PROFILE_PHOTO_PREFIX = "/profile/photo/";
+const SAFE_PHOTO_FILENAME_RE = /^user-\d+-[a-f0-9]+\.(jpg|png)$/;
+
+function detectAllowedImageType(
+  originalName: string,
+  mimeType: string,
+  buffer: Buffer
+): { ext: "jpg" | "png"; mime: "image/jpeg" | "image/png" } {
+  const lowerName = path.basename(originalName || "").toLowerCase();
+  const isJpegMagic =
+    buffer.length >= 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff;
+  const isPngMagic =
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a;
+
+  if (
+    isJpegMagic &&
+    (mimeType === "image/jpeg" || mimeType === "image/jpg" || !mimeType) &&
+    (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg"))
+  ) {
+    return { ext: "jpg", mime: "image/jpeg" };
+  }
+
+  if (
+    isPngMagic &&
+    (mimeType === "image/png" || !mimeType) &&
+    lowerName.endsWith(".png")
+  ) {
+    return { ext: "png", mime: "image/png" };
+  }
+
+  throw new AppError(
+    "BAD_USER_INPUT",
+    "Only valid JPG and PNG image files are allowed for profile photos."
+  );
+}
+
+async function deleteStoredPhotoIfLocal(config: AppConfig, existingPhotoUrl?: string | null) {
+  if (!existingPhotoUrl || !existingPhotoUrl.startsWith(PROFILE_PHOTO_PREFIX)) {
+    return;
+  }
+  const fileName = existingPhotoUrl.slice(PROFILE_PHOTO_PREFIX.length);
+  if (!SAFE_PHOTO_FILENAME_RE.test(fileName)) {
+    return;
+  }
+  const baseDir = path.resolve(config.profilePhotosDir);
+  const targetPath = path.resolve(baseDir, fileName);
+  if (!targetPath.startsWith(baseDir + path.sep)) {
+    return;
+  }
+  await fs.unlink(targetPath).catch(() => {});
+}
+
+export async function uploadMyProfilePhoto(
+  prisma: PrismaClient,
+  config: AppConfig,
+  user: AuthenticatedUser,
+  params: {
+    originalName: string;
+    mimeType: string;
+    buffer: Buffer;
+  }
+) {
+  if (user.role !== "student" && user.role !== "professor") {
+    throw new AppError(
+      "FORBIDDEN",
+      "Profile photo upload is only available for student and professor profiles."
+    );
+  }
+
+  const current = await getMyProfile(prisma, user);
+  if (current.status !== "Draft" && current.status !== "Rejected") {
+    throw new AppError(
+      "CONFLICT",
+      `Profile is currently '${current.status}' and locked from editing.`
+    );
+  }
+
+  if (!params.buffer || params.buffer.length === 0) {
+    throw new AppError("BAD_USER_INPUT", "Uploaded image file is empty.");
+  }
+
+  const maxBytes = config.maxProfilePhotoMb * 1024 * 1024;
+  if (params.buffer.length > maxBytes) {
+    throw new AppError(
+      "BAD_USER_INPUT",
+      `Profile photo exceeds maximum size of ${config.maxProfilePhotoMb} MB.`,
+      413
+    );
+  }
+
+  const { ext } = detectAllowedImageType(params.originalName, params.mimeType, params.buffer);
+
+  const baseDir = path.resolve(config.profilePhotosDir);
+  await fs.mkdir(baseDir, { recursive: true });
+  const storedFileName = `user-${user.id}-${crypto.randomBytes(12).toString("hex")}.${ext}`;
+  const targetPath = path.resolve(baseDir, storedFileName);
+  if (!targetPath.startsWith(baseDir + path.sep)) {
+    throw new AppError("BAD_USER_INPUT", "Invalid photo storage path.");
+  }
+
+  await fs.writeFile(targetPath, params.buffer);
+  const nextPhotoUrl = `${PROFILE_PHOTO_PREFIX}${storedFileName}`;
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      if (user.role === "student") {
+        await tx.studentProfile.update({
+          where: { userId: user.id },
+          data: { photoUrl: nextPhotoUrl },
+        });
+      } else {
+        await tx.professorProfile.update({
+          where: { userId: user.id },
+          data: { photoUrl: nextPhotoUrl },
+        });
+      }
+      await recordAuditLog(tx, {
+        actorUserId: user.id,
+        action: "PROFILE_PHOTO_UPLOADED",
+        entity: `${user.role}_profile`,
+        entityId: current.id,
+        metadata: { fileSizeBytes: params.buffer.length, ext },
+      });
+    });
+  } catch (err) {
+    await fs.unlink(targetPath).catch(() => {});
+    throw err;
+  }
+
+  await deleteStoredPhotoIfLocal(config, current.photoUrl);
+  return getMyProfile(prisma, user);
+}
+
+export async function removeMyProfilePhoto(
+  prisma: PrismaClient,
+  config: AppConfig,
+  user: AuthenticatedUser
+) {
+  if (user.role !== "student" && user.role !== "professor") {
+    throw new AppError(
+      "FORBIDDEN",
+      "Profile photo removal is only available for student and professor profiles."
+    );
+  }
+
+  const current = await getMyProfile(prisma, user);
+  if (current.status !== "Draft" && current.status !== "Rejected") {
+    throw new AppError(
+      "CONFLICT",
+      `Profile is currently '${current.status}' and locked from editing.`
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (user.role === "student") {
+      await tx.studentProfile.update({
+        where: { userId: user.id },
+        data: { photoUrl: "" },
+      });
+    } else {
+      await tx.professorProfile.update({
+        where: { userId: user.id },
+        data: { photoUrl: "" },
+      });
+    }
+    await recordAuditLog(tx, {
+      actorUserId: user.id,
+      action: "PROFILE_PHOTO_REMOVED",
+      entity: `${user.role}_profile`,
+      entityId: current.id,
+    });
+  });
+
+  await deleteStoredPhotoIfLocal(config, current.photoUrl);
+  return getMyProfile(prisma, user);
+}
+
+export async function resolveProfilePhotoFile(
+  config: AppConfig,
+  fileName: string
+): Promise<{ filePath: string; mimeType: string }> {
+  if (!SAFE_PHOTO_FILENAME_RE.test(fileName)) {
+    throw new AppError("NOT_FOUND", "Profile photo not found.");
+  }
+  const baseDir = path.resolve(config.profilePhotosDir);
+  const filePath = path.resolve(baseDir, fileName);
+  if (!filePath.startsWith(baseDir + path.sep)) {
+    throw new AppError("NOT_FOUND", "Profile photo not found.");
+  }
+  try {
+    await fs.access(filePath);
+  } catch {
+    throw new AppError("NOT_FOUND", "Profile photo not found.");
+  }
+  const mimeType = fileName.endsWith(".png") ? "image/png" : "image/jpeg";
+  return { filePath, mimeType };
 }

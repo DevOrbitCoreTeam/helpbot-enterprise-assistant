@@ -29,6 +29,13 @@ import {
   unmountHelpBotWidget,
 } from "../src/integrations/helpbot-loader";
 import { CAMPUSDESK_TOKENS } from "../src/theme/tokens";
+import { StudentIdCardModal } from "../src/components/StudentIdCardModal";
+import {
+  calculateProfileCompletion,
+  formatLastUpdated,
+  getInitials,
+  validateProfilePhotoFile,
+} from "../src/utils/profileHelpers";
 
 interface SampleRow {
   id: number;
@@ -297,5 +304,104 @@ describe("CampusDesk React Frontend", () => {
 
     rerender(<ProfileEditSkeleton />);
     expect(screen.getByRole("status", { name: "Loading profile form" })).toBeInTheDocument();
+  });
+
+  it("calculates dynamic profile completion for student and professor profiles", () => {
+    const partialStudent = calculateProfileCompletion({
+      profileType: "student",
+      fullName: "Maya Chen",
+      photoUrl: "",
+      program: "B.Sc. Computer Science",
+      academicYear: "Year 2 (2026-2027)",
+      phone: "+1-555-0198",
+      address: "Northridge Residence Hall, Suite 4B",
+      guardianContact: "Not specified",
+      bio: "Focused on software architecture.",
+      status: "Draft",
+    });
+    expect(partialStudent.completedCount).toBe(6);
+    expect(partialStudent.totalCount).toBe(8);
+    expect(partialStudent.percent).toBe(75);
+    expect(partialStudent.helperText).toBe("Submit to office to complete verification");
+
+    const approvedProfessor = calculateProfileCompletion({
+      profileType: "professor",
+      fullName: "Prof. Marcus Navarro",
+      photoUrl: "/profile/photo/user-2-abcdef1234567890.png",
+      designation: "Associate Professor",
+      qualification: "Ph.D. Computer Science",
+      specialization: "Distributed Systems",
+      phone: "+1-555-0201",
+      officeLocation: "Block B, Room 304",
+      bio: "Systems researcher.",
+      status: "Approved",
+    });
+    expect(approvedProfessor.completedCount).toBe(8);
+    expect(approvedProfessor.totalCount).toBe(8);
+    expect(approvedProfessor.percent).toBe(100);
+    expect(approvedProfessor.helperText).toBe("Profile verified and approved by the HOD office");
+  });
+
+  it("validates profile photo files for JPG/PNG format and 5 MB limit", () => {
+    const validPng = new File([new Uint8Array(1024)], "avatar.png", { type: "image/png" });
+    expect(validateProfilePhotoFile(validPng)).toBeNull();
+
+    const validJpg = new File([new Uint8Array(1024)], "portrait.JPG", { type: "image/jpeg" });
+    expect(validateProfilePhotoFile(validJpg)).toBeNull();
+
+    const invalidPdf = new File([new Uint8Array(512)], "id.pdf", { type: "application/pdf" });
+    expect(validateProfilePhotoFile(invalidPdf)).toMatch(/Only JPG and PNG/i);
+
+    const emptyFile = new File([], "empty.png", { type: "image/png" });
+    expect(validateProfilePhotoFile(emptyFile)).toMatch(/empty/i);
+
+    const oversized = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "huge.jpg", {
+      type: "image/jpeg",
+    });
+    expect(validateProfilePhotoFile(oversized)).toMatch(/5 MB/i);
+  });
+
+  it("formats real last-updated timestamps and computes initials cleanly", () => {
+    expect(formatLastUpdated("2026-10-14T12:00:00.000Z")).toBe("Oct 14, 2026");
+    expect(formatLastUpdated(null)).toBeNull();
+    expect(formatLastUpdated("invalid-date")).toBeNull();
+
+    expect(getInitials("Maya Chen")).toBe("MC");
+    expect(getInitials("Aarav")).toBe("AA");
+    expect(getInitials("")).toBe("CD");
+  });
+
+  it("renders StudentIdCardModal with authenticated student data and closes via button or Escape", () => {
+    const onClose = vi.fn();
+    render(
+      <StudentIdCardModal
+        open
+        onClose={onClose}
+        student={{
+          fullName: "Maya Chen",
+          studentCode: "STU-2026-001",
+          username: "stu.mayachen",
+          program: "B.Sc. Computer Science",
+          academicYear: "Year 2 (2026-2027)",
+          departmentName: "Computer Science & Engineering",
+          role: "student",
+          status: "Draft",
+          photoSrc: null,
+        }}
+      />
+    );
+
+    expect(screen.getByRole("dialog", { name: "Digital Student ID Card" })).toBeInTheDocument();
+    expect(screen.getByText("Maya Chen")).toBeInTheDocument();
+    expect(screen.getByText("STU-2026-001")).toBeInTheDocument();
+    expect(screen.getByText("stu.mayachen")).toBeInTheDocument();
+    expect(screen.getByText("B.Sc. Computer Science")).toBeInTheDocument();
+    expect(screen.getByText("Year 2 (2026-2027)")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close Preview" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

@@ -37,9 +37,13 @@ function feeBadge(st: string): string {
 }
 
 export const FeesPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const role = user?.role || "student";
-  const canManage = role === "hod" || role === "professor";
+  const hasPerms = Array.isArray(user?.permissions);
+  const canCreateFee = hasPerms ? hasPermission("fees.create") : role === "hod" || role === "professor" || role === "super_admin";
+  const canEditFee = hasPerms ? hasPermission("fees.edit") : role === "hod" || role === "professor" || role === "super_admin";
+  const canPayFee = hasPerms ? hasPermission("fees.process_payment") : role === "student";
+  const canManage = canCreateFee || canEditFee || role === "hod" || role === "professor" || role === "super_admin";
 
   const { data: queryData, loading, error } = useQuery(FEES_DASHBOARD_QUERY, {
     fetchPolicy: "network-only",
@@ -89,7 +93,7 @@ export const FeesPage: React.FC = () => {
                   All fee records and demo payment statuses are retrieved live from the ERP database.
                 </p>
               </div>
-              {canManage && (
+              {canCreateFee && (
                 <Link className="btn btn-primary" to="/fees/new">
                   Assign Fee
                 </Link>
@@ -134,11 +138,11 @@ export const FeesPage: React.FC = () => {
                           <span className={`erp-badge ${feeBadge(f.status)}`}>{f.status}</span>
                         </td>
                         <td className="col-action">
-                          {role === "student" && f.status !== "Paid" ? (
+                          {canPayFee && f.status !== "Paid" ? (
                             <Link className="btn btn-sm btn-primary" to={`/fees/${f.id}/pay`}>
                               Pay Now (Demo)
                             </Link>
-                          ) : canManage ? (
+                          ) : canEditFee ? (
                             <Link className="btn btn-sm" to={`/fees/${f.id}/edit`}>
                               Edit
                             </Link>

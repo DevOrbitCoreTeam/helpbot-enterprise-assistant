@@ -3,7 +3,8 @@ import multer from "multer";
 import type { PrismaClient } from "@prisma/client";
 import type { AppConfig } from "../config/env.js";
 import { AppError } from "../security/errors.js";
-import { requireAuth, requireRoles, resolveUserFromRequest } from "../security/session.js";
+import { requirePermission } from "../security/permissions.js";
+import { requireAuth, resolveUserFromRequest } from "../security/session.js";
 import * as libraryService from "../services/libraryService.js";
 import * as profileService from "../services/profileService.js";
 
@@ -24,7 +25,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     res.json({
       status: "ok",
       service: "campusdesk-erp-graphql-api",
-      version: "2.0.0",
+      version: "2.1.0",
     });
   });
 
@@ -43,7 +44,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
-        const actor = requireRoles(user, "hod", "professor");
+        const actor = requirePermission(user, "library.upload");
 
         if (!req.file) {
           throw new AppError("BAD_USER_INPUT", "PDF file is required.");
@@ -73,7 +74,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
   router.get("/library/:bookId/file", async (req: Request, res: Response) => {
     try {
       const user = await resolveUserFromRequest(req, prisma, config);
-      requireAuth(user);
+      requirePermission(user, "library.view");
 
       const bookId = Number.parseInt(String(req.params.bookId), 10);
       if (!Number.isFinite(bookId) || bookId <= 0) {
@@ -102,7 +103,6 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     }
   });
 
-
   router.post(
     "/profile/photo",
     (req: Request, res: Response, next) => {
@@ -124,7 +124,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
-        const actor = requireAuth(user);
+        const actor = requirePermission(user, "profile.edit");
 
         if (!req.file) {
           throw new AppError("BAD_USER_INPUT", "Image file (JPG or PNG) is required.");
@@ -149,7 +149,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
   router.delete("/profile/photo", async (req: Request, res: Response) => {
     try {
       const user = await resolveUserFromRequest(req, prisma, config);
-      const actor = requireAuth(user);
+      const actor = requirePermission(user, "profile.edit");
       const profile = await profileService.removeMyProfilePhoto(prisma, config, actor);
       res.status(200).json({ profile });
     } catch (err) {

@@ -1,10 +1,21 @@
 import { createApp } from "./app.js";
 import { loadConfig } from "./config/env.js";
 import { getPrismaClient } from "./db/prisma.js";
+import { ensurePermissionsInitialized } from "./services/accessControlService.js";
 
 async function main() {
   const config = loadConfig();
   const prisma = getPrismaClient();
+
+  try {
+    await ensurePermissionsInitialized(prisma);
+  } catch (err) {
+    console.warn(
+      "Warning: Could not initialize permission catalog on startup (ensure Prisma migrations have been applied):",
+      err instanceof Error ? err.message : err
+    );
+  }
+
   const { app, apollo } = await createApp({ prisma, config });
 
   const server = app.listen(config.port, config.host, () => {

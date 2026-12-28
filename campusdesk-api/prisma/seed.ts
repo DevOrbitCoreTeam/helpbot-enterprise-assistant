@@ -7,12 +7,17 @@ import path from "node:path";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { loadConfig } from "../src/config/env.js";
 import { hashPassword } from "../src/security/password.js";
+import { ensurePermissionsInitialized } from "../src/services/accessControlService.js";
 
 const SAMPLE_PDF_BYTES = await fs.readFile(path.resolve("data/library_pdfs/Algorithms_Reference_Guide.pdf"));
 
 export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
   await fs.mkdir(uploadsDir, { recursive: true });
 
+  // 0. Ensure built-in user types and full permission catalog exist idempotently
+  await ensurePermissionsInitialized(prisma);
+
+  const superAdminPw = process.env.SEED_SUPERADMIN_PASSWORD || "SuperAdminPass@2026";
   const hodPw = process.env.SEED_HOD_PASSWORD || "HodPass@2026";
   const profPw = process.env.SEED_PROF_PASSWORD || "ProfPass@2026";
   const studentPw = process.env.SEED_STUDENT_PASSWORD || "StudentPass@2026";
@@ -32,14 +37,20 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
   }
   const cse = await prisma.department.findUniqueOrThrow({ where: { code: "CSE" } });
 
+  const userTypes = await prisma.userType.findMany({
+    where: { code: { in: ["super_admin", "hod", "professor", "student"] } },
+  });
+  const typeIdByCode = new Map(userTypes.map((ut) => [ut.code, ut.id]));
+
   // 2. Users
   async function upsertUser(
     username: string,
     email: string,
     password: string,
-    role: "hod" | "professor" | "student",
+    role: "super_admin" | "hod" | "professor" | "student",
     fullName: string
   ) {
+    const userTypeId = typeIdByCode.get(role) ?? null;
     return prisma.user.upsert({
       where: { username },
       create: {
@@ -47,14 +58,24 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
         email,
         passwordHash: hashPassword(password),
         role,
+        userTypeId,
         fullName,
         departmentId: cse.id,
         isActive: true,
       },
-      update: {},
+      update: {
+        ...(userTypeId ? { userTypeId } : {}),
+      },
     });
   }
 
+  const superAdmin = await upsertUser(
+    "super.admin",
+    "superadmin@campusdesk.edu",
+    superAdminPw,
+    "super_admin",
+    "Dr. Vikram Rao"
+  );
   const hod = await upsertUser("hod.admin", "hod@campusdesk.edu", hodPw, "hod", "Dr. Aravind Deshmukh");
   const prof = await upsertUser("prof.navarro", "elena.navarro@campusdesk.edu", profPw, "professor", "Dr. Elena Navarro");
   const stu = await upsertUser("stu.mayachen", "maya.chen@campusdesk.edu", studentPw, "student", "Maya Chen");
@@ -270,7 +291,7 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
     });
   }
 
-  return { hodId: hod.id, professorId: prof.id, studentId: stu.id };
+  return { superAdminId: superAdmin.id, hodId: hod.id, professorId: prof.id, studentId: stu.id };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

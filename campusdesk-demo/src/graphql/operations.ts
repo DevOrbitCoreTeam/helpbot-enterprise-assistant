@@ -7,6 +7,11 @@ export const ME_QUERY = gql`
       username
       email
       role
+      userTypeId
+      userTypeCode
+      userTypeName
+      isSuperAdmin
+      permissions
       fullName
       departmentId
       departmentName
@@ -26,6 +31,11 @@ export const LOGIN_MUTATION = gql`
         username
         email
         role
+        userTypeId
+        userTypeCode
+        userTypeName
+        isSuperAdmin
+        permissions
         fullName
         departmentId
         departmentName
@@ -168,12 +178,16 @@ export const DASHBOARD_SUMMARY_QUERY = gql`
 `;
 
 export const USERS_QUERY = gql`
-  query Users($role: UserRole, $search: String) {
-    users(role: $role, search: $search) {
+  query Users($role: UserRole, $userTypeId: Int, $search: String) {
+    users(role: $role, userTypeId: $userTypeId, search: $search) {
       id
       username
       email
       role
+      userTypeId
+      userTypeCode
+      userTypeName
+      isSuperAdmin
       fullName
       departmentId
       departmentName
@@ -194,6 +208,10 @@ export const USER_QUERY = gql`
       username
       email
       role
+      userTypeId
+      userTypeCode
+      userTypeName
+      isSuperAdmin
       fullName
       departmentId
       departmentName
@@ -836,6 +854,106 @@ export const PUBLISH_EXAM_RESULTS_MUTATION = gql`
     publishExamResults(examId: $examId) {
       resultsPublished
       examId
+    }
+  }
+`;
+
+export const USER_TYPES_QUERY = gql`
+  query UserTypes {
+    userTypes {
+      id
+      code
+      name
+      description
+      baseRole
+      isSystem
+      isSuperAdmin
+      isActive
+      displayOrder
+      createdAt
+    }
+  }
+`;
+
+export const CREATE_USER_TYPE_MUTATION = gql`
+  mutation CreateUserType($input: UserTypeCreateInput!) {
+    createUserType(input: $input) {
+      id
+      code
+      name
+      description
+      baseRole
+      isSystem
+      isSuperAdmin
+      isActive
+      displayOrder
+      createdAt
+    }
+  }
+`;
+
+export const ACCESS_CONTROL_MATRIX_QUERY = gql`
+  query AccessControlMatrix {
+    accessControlMatrix {
+      userTypes {
+        id
+        code
+        name
+        description
+        baseRole
+        isSystem
+        isSuperAdmin
+        isActive
+        displayOrder
+      }
+      permissions {
+        id
+        permissionKey
+        module
+        moduleLabel
+        feature
+        description
+        displayOrder
+        superAdminOnly
+      }
+      entries {
+        userTypeId
+        permissionKey
+        isEnabled
+      }
+    }
+  }
+`;
+
+export const UPDATE_ACCESS_CONTROL_MATRIX_MUTATION = gql`
+  mutation UpdateAccessControlMatrix($input: PermissionMatrixUpdateInput!) {
+    updateAccessControlMatrix(input: $input) {
+      userTypes {
+        id
+        code
+        name
+        description
+        baseRole
+        isSystem
+        isSuperAdmin
+        isActive
+        displayOrder
+      }
+      permissions {
+        id
+        permissionKey
+        module
+        moduleLabel
+        feature
+        description
+        displayOrder
+        superAdminOnly
+      }
+      entries {
+        userTypeId
+        permissionKey
+        isEnabled
+      }
     }
   }
 `;

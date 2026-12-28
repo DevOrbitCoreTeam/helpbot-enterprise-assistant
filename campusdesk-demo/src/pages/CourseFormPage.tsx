@@ -21,7 +21,7 @@ export const CourseFormPage: React.FC = () => {
   const { data: deptData } = useQuery(DEPARTMENTS_QUERY);
   const { data: profData } = useQuery(USERS_QUERY, {
     variables: { role: "professor" },
-    skip: user?.role !== "hod",
+    skip: user?.role !== "hod" && user?.role !== "super_admin" && !user?.isSuperAdmin,
   });
   const { data: courseData } = useQuery(COURSE_DETAIL_QUERY, {
     variables: { id: courseId },
@@ -61,7 +61,7 @@ export const CourseFormPage: React.FC = () => {
   }, [isEdit, departments, form.departmentId, user?.departmentId]);
 
   useEffect(() => {
-    if (!isEdit && user?.role === "hod" && professors.length > 0 && form.professorId === user.id) {
+    if (!isEdit && (user?.role === "hod" || user?.role === "super_admin" || user?.isSuperAdmin) && professors.length > 0 && form.professorId === user.id) {
       setForm((prev) => ({ ...prev, professorId: professors[0].id }));
     }
   }, [isEdit, user?.role, user?.id, professors, form.professorId]);
@@ -183,7 +183,7 @@ export const CourseFormPage: React.FC = () => {
                 ))}
               </select>
             </label>
-            {user?.role === "hod" && (
+            {(user?.role === "hod" || user?.role === "super_admin" || user?.isSuperAdmin) && (
               <label className="erp-field">
                 <span className="erp-field-label">Assigned Professor</span>
                 <select

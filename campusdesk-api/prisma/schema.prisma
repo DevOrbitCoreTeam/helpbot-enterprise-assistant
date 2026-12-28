@@ -1,6 +1,7 @@
 // CampusDesk Academic ERP — Prisma MySQL Schema
 // Migrated from campusdesk-demo/backend/migrations/001_initial_erp_schema.sql
-// with explicit DECIMAL(12,2) monetary columns, UTC timestamps, and audit trail.
+// with explicit DECIMAL(12,2) monetary columns, UTC timestamps, audit trail,
+// and database-driven Super Admin UserType & Permission RBAC.
 
 generator client {
   provider = "prisma-client-js"
@@ -12,9 +13,11 @@ datasource db {
 }
 
 enum UserRole {
+  super_admin
   hod
   professor
   student
+  custom
 }
 
 enum ProfileStatus {
@@ -75,6 +78,60 @@ enum ExamAttemptStatus {
   Evaluated
 }
 
+model UserType {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique @db.VarChar(64)
+  name         String   @unique @db.VarChar(120)
+  description  String   @default("") @db.VarChar(500)
+  baseRole     UserRole @default(custom) @map("base_role")
+  isSystem     Boolean  @default(false) @map("is_system")
+  isSuperAdmin Boolean  @default(false) @map("is_super_admin")
+  isActive     Boolean  @default(true) @map("is_active")
+  displayOrder Int      @default(100) @map("display_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  users       User[]
+  permissions UserTypePermission[]
+
+  @@index([displayOrder], map: "idx_user_types_order")
+  @@map("user_types")
+}
+
+model Permission {
+  id            Int      @id @default(autoincrement())
+  permissionKey String   @unique @map("permission_key") @db.VarChar(96)
+  module        String   @db.VarChar(64)
+  moduleLabel   String   @map("module_label") @db.VarChar(100)
+  feature       String   @db.VarChar(120)
+  description   String   @default("") @db.VarChar(400)
+  displayOrder  Int      @default(0) @map("display_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  userTypePermissions UserTypePermission[]
+
+  @@index([module, displayOrder], map: "idx_permissions_module_order")
+  @@map("permissions")
+}
+
+model UserTypePermission {
+  id           Int      @id @default(autoincrement())
+  userTypeId   Int      @map("user_type_id")
+  permissionId Int      @map("permission_id")
+  isEnabled    Boolean  @default(false) @map("is_enabled")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  userType   UserType   @relation(fields: [userTypeId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userTypeId, permissionId], map: "uq_user_type_permission")
+  @@index([userTypeId, isEnabled], map: "idx_utp_type_enabled")
+  @@map("user_type_permissions")
+}
+
 model Department {
   id        Int      @id @default(autoincrement())
   code      String   @unique @db.VarChar(32)
@@ -94,12 +151,14 @@ model User {
   email        String    @unique @db.VarChar(160)
   passwordHash String    @map("password_hash") @db.VarChar(255)
   role         UserRole
+  userTypeId   Int?      @map("user_type_id")
   fullName     String    @map("full_name") @db.VarChar(120)
   departmentId Int?      @map("department_id")
   isActive     Boolean   @default(true) @map("is_active")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
+  userType                  UserType?                @relation(fields: [userTypeId], references: [id], onDelete: SetNull)
   department                Department?              @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   sessions                  UserSession[]
   studentProfile            StudentProfile?          @relation("StudentProfileOwner")
@@ -123,6 +182,7 @@ model User {
   auditLogs                 AuditLog[]               @relation("AuditActor")
 
   @@index([role], map: "idx_users_role")
+  @@index([userTypeId], map: "idx_users_user_type")
   @@map("users")
 }
 

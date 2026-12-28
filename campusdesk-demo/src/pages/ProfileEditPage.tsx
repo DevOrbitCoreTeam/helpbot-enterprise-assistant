@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ProfileEditSkeleton } from "../components/Skeletons";
 import { useMutation, useQuery } from "@apollo/client";
 import { MY_PROFILE_QUERY, UPDATE_MY_PROFILE_MUTATION } from "../graphql/operations";
 
@@ -63,12 +64,7 @@ export const ProfileEditPage: React.FC = () => {
           {error || queryError?.message}
         </div>
       )}
-      {loading && (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading profile form...</span>
-        </div>
-      )}
+      {loading && <ProfileEditSkeleton />}
 
       {!loading && profile && !profile.isEditable && (
         <section className="card">

@@ -2,6 +2,20 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataGrid } from "../src/components/DataGrid";
+import { ConfirmDialog } from "../src/components/ConfirmDialog";
+import {
+  AppShellSkeleton,
+  CourseDetailSkeleton,
+  DashboardSkeleton,
+  DemoPaymentSkeleton,
+  ExamAttemptSkeleton,
+  ExamEvaluateSkeleton,
+  FeesDashboardSkeleton,
+  LoginSkeleton,
+  ProfileEditSkeleton,
+  ProfileSkeleton,
+  TableSkeleton,
+} from "../src/components/Skeletons";
 import {
   countUnreadNotifications,
   loadReadNotificationIds,
@@ -185,5 +199,103 @@ describe("CampusDesk React Frontend", () => {
     unmountHelpBotWidget();
     expect(document.querySelectorAll("helpbot-assistant").length).toBe(0);
     expect(window.__CAMPUSDESK_HELPBOT_MOUNTED__).toBe(false);
+  });
+
+  it("renders column-matched DataGrid skeleton while loading and preserves empty/error states", () => {
+    const columns: ColumnDef<SampleRow, unknown>[] = [
+      { accessorKey: "name", header: "Full Name" },
+      { accessorKey: "role", header: "Role" },
+    ];
+
+    const { rerender, container } = render(
+      <DataGrid data={[]} columns={columns} loading emptyMessage="No people found." />
+    );
+
+    const status = screen.getByRole("status", { name: "Loading table data" });
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelectorAll(".erp-skeleton").length).toBeGreaterThan(0);
+    expect(container.querySelector(".spinner")).toBeNull();
+
+    // Empty state after loading completes
+    rerender(
+      <DataGrid data={[]} columns={columns} loading={false} emptyMessage="No people found." />
+    );
+    expect(screen.getByText("No people found.")).toBeInTheDocument();
+
+    // Error state remains intact
+    rerender(
+      <DataGrid data={[]} columns={columns} loading={false} error="Failed to load records." />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load records.");
+  });
+
+  it("renders ConfirmDialog busy state with skeleton loader instead of spinner", () => {
+    render(
+      <ConfirmDialog
+        open
+        busy
+        title="Delete record?"
+        description="This action cannot be undone."
+        loadingText="Deleting..."
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />
+    );
+
+    const busyRegion = screen.getByRole("status");
+    expect(busyRegion).toHaveAttribute("aria-busy", "true");
+    expect(busyRegion).toHaveTextContent("Deleting...");
+    expect(document.querySelector(".spinner")).toBeNull();
+    expect(document.querySelector(".confirm-dialog-loading-skeleton .erp-skeleton")).not.toBeNull();
+  });
+
+  it("renders layout-matched page and shell skeletons with accessible status attributes", () => {
+    const { container, rerender } = render(<AppShellSkeleton />);
+    expect(screen.getByRole("status", { name: "Loading CampusDesk" })).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelector(".portal-sidebar")).not.toBeNull();
+    expect(container.querySelector(".spinner")).toBeNull();
+
+    rerender(<LoginSkeleton />);
+    expect(container.querySelector(".login-card")).not.toBeNull();
+
+    rerender(<DashboardSkeleton kpiCount={8} />);
+    expect(container.querySelectorAll(".kpi-card").length).toBe(8);
+
+    rerender(
+      <TableSkeleton
+        ariaLabel="Loading courses"
+        rows={4}
+        columns={[
+          { label: "Code", kind: "pill" },
+          { label: "Course Name", kind: "two-line" },
+          { label: "Progress", kind: "progress" },
+          { label: "Actions", kind: "actions", actionCount: 2 },
+        ]}
+      />
+    );
+    expect(screen.getByRole("status", { name: "Loading courses" })).toBeInTheDocument();
+    expect(container.querySelectorAll("tbody tr").length).toBe(4);
+
+    rerender(<CourseDetailSkeleton />);
+    expect(screen.getByRole("status", { name: "Loading course workspace" })).toBeInTheDocument();
+
+    rerender(<FeesDashboardSkeleton canManage />);
+    expect(screen.getByRole("status", { name: "Loading fee records" })).toBeInTheDocument();
+    expect(container.querySelectorAll(".kpi-card").length).toBe(4);
+
+    rerender(<DemoPaymentSkeleton />);
+    expect(screen.getByRole("status", { name: "Loading fee details" })).toBeInTheDocument();
+
+    rerender(<ExamAttemptSkeleton />);
+    expect(screen.getByRole("status", { name: "Loading examination session" })).toBeInTheDocument();
+
+    rerender(<ExamEvaluateSkeleton />);
+    expect(screen.getByRole("status", { name: "Loading examination attempts" })).toBeInTheDocument();
+
+    rerender(<ProfileSkeleton />);
+    expect(screen.getByRole("status", { name: "Loading profile" })).toBeInTheDocument();
+
+    rerender(<ProfileEditSkeleton />);
+    expect(screen.getByRole("status", { name: "Loading profile form" })).toBeInTheDocument();
   });
 });

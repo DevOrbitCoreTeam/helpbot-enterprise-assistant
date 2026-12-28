@@ -1,4 +1,5 @@
 @import "./theme.css";
+@import "./skeleton.css";
 
 /* ==========================================================================
    Base Reset & Global Typography
@@ -1055,7 +1056,6 @@ input[type="radio"] {
   justify-content: flex-end;
 }
 
-.loading-state,
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -1069,21 +1069,6 @@ input[type="radio"] {
   background-color: var(--erp-surface-subtle);
   color: var(--erp-text-secondary);
   font-size: var(--erp-text-sm);
-}
-
-.spinner {
-  width: 24px;
-  height: 24px;
-  border: 2.5px solid var(--erp-border);
-  border-top-color: var(--erp-brand-orange);
-  border-radius: 50%;
-  animation: erp-spin 0.75s linear infinite;
-}
-
-@keyframes erp-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* ==========================================================================
@@ -1880,14 +1865,6 @@ form + .notice-box {
   justify-content: flex-end;
   gap: var(--erp-space-3);
   padding: 0 var(--erp-space-5) var(--erp-space-5);
-}
-
-.confirm-dialog-loading {
-  display: flex;
-  align-items: center;
-  gap: var(--erp-space-2);
-  color: var(--erp-text-secondary);
-  font-size: var(--erp-text-sm);
 }
 
 .confirm-dialog-error,

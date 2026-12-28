@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
+import { DemoPaymentSkeleton } from "../components/Skeletons";
 import {
   FEES_DASHBOARD_QUERY,
   NOTIFICATIONS_QUERY,
@@ -90,10 +91,7 @@ export const DemoPaymentPage: React.FC = () => {
       )}
 
       {loading && !fee ? (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading fee details...</span>
-        </div>
+        <DemoPaymentSkeleton />
       ) : receiptResult ? (
         <section className="card">
           <div className="card-header">

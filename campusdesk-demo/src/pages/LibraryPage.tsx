@@ -5,6 +5,7 @@ import { DELETE_LIBRARY_BOOK_MUTATION, LIBRARY_BOOKS_QUERY } from "../graphql/op
 import { fetchLibraryPdfBlobUrl } from "../graphql/client";
 import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { TableSkeleton } from "../components/Skeletons";
 
 interface LibraryBookRow {
   id: number;
@@ -149,10 +150,17 @@ export const LibraryPage: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="loading-state" role="status" aria-live="polite">
-            <span className="spinner" aria-hidden="true" />
-            <span>Loading library materials...</span>
-          </div>
+          <TableSkeleton
+            ariaLabel="Loading library materials"
+            rows={5}
+            columns={[
+              { label: "Book / Document Title", kind: "two-line" },
+              { label: "Subject", kind: "badge" },
+              { label: "Uploaded By", kind: "text" },
+              { label: "Date", kind: "text", width: "86px" },
+              { label: "Actions", kind: "actions", className: "col-action", actionCount: canManage ? 4 : 2 },
+            ]}
+          />
         ) : books.length === 0 ? (
           <div className="empty-state">No library materials found.</div>
         ) : (

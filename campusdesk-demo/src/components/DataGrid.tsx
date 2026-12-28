@@ -19,6 +19,7 @@ import {
   Download,
   Search,
 } from "lucide-react";
+import { Skeleton } from "./Skeletons";
 
 export interface DataGridProps<T extends object> {
   data: T[];
@@ -214,14 +215,50 @@ export function DataGrid<T extends object>({
           {error}
         </div>
       ) : loading ? (
-        <div style={{ padding: "1rem" }} aria-busy="true" aria-label="Loading table data">
-          {[0, 1, 2, 3].map((idx) => (
-            <div
-              key={idx}
-              className="cd-grid-skeleton-bar"
-              style={{ marginBottom: "0.75rem", width: `${92 - idx * 8}%` }}
-            />
-          ))}
+        <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading table data">
+          <div className="cd-grid-table-wrap cd-grid-skeleton-table-wrap">
+            <table className="cd-grid-table">
+              <thead>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <th key={header.id} scope="col">
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(header.column.columnDef.header, header.getContext())}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {[0, 1, 2, 3, 4].map((rowIdx) => (
+                  <tr key={rowIdx}>
+                    {table.getVisibleLeafColumns().map((col, colIdx) => (
+                      <td key={col.id}>
+                        <Skeleton
+                          width={`${78 - ((rowIdx + colIdx) % 3) * 14}%`}
+                          height={14}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="cd-grid-skeleton-mobile" aria-hidden="true">
+            {[0, 1, 2].map((cardIdx) => (
+              <div key={cardIdx} className="cd-grid-mobile-card">
+                {table.getVisibleLeafColumns().slice(0, 4).map((col, colIdx) => (
+                  <div key={col.id} className="cd-grid-mobile-row">
+                    <Skeleton width={84} height={12} />
+                    <Skeleton width={`${54 + ((cardIdx + colIdx) % 3) * 12}%`} height={13} />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
         </div>
       ) : rows.length === 0 ? (
         <div className="cd-grid-empty">{emptyMessage}</div>

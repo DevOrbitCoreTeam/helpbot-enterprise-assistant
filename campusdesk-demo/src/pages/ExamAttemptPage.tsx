@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ExamAttemptSkeleton } from "../components/Skeletons";
 import {
   EXAM_DETAIL_QUERY,
   NOTIFICATIONS_QUERY,
@@ -147,10 +148,7 @@ export const ExamAttemptPage: React.FC = () => {
         </div>
       )}
       {loading && !exam ? (
-        <div className="loading-state" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>Loading examination session...</span>
-        </div>
+        <ExamAttemptSkeleton />
       ) : exam ? (
         <section className="card">
           <div className="card-header">

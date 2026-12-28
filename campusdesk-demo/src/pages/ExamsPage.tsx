@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { TableSkeleton } from "../components/Skeletons";
 import { useAuth } from "../context/AuthContext";
 import { DELETE_EXAM_MUTATION, EXAMS_QUERY } from "../graphql/operations";
 
@@ -106,10 +107,22 @@ export const ExamsPage: React.FC = () => {
         </div>
 
         {loading && !exams.length ? (
-          <div className="loading-state" role="status" aria-live="polite">
-            <span className="spinner" aria-hidden="true" />
-            <span>Loading examinations...</span>
-          </div>
+          <TableSkeleton
+            ariaLabel="Loading examinations"
+            rows={5}
+            columns={[
+              { label: "Examination", kind: "two-line" },
+              { label: "Course", kind: "pill" },
+              { label: "Duration", kind: "text", width: "70px" },
+              { label: "Availability Window", kind: "two-line", width: "130px" },
+              {
+                label: role === "student" ? "Status / Score" : "Published / Attempts",
+                kind: "badge",
+                width: "110px",
+              },
+              { label: "Actions", kind: "actions", className: "col-action", actionCount: role === "student" ? 1 : 3 },
+            ]}
+          />
         ) : !exams.length ? (
           <div className="empty-state">No examinations found.</div>
         ) : (

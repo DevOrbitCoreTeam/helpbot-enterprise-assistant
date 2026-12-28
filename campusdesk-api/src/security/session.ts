@@ -3,6 +3,10 @@ import type { PrismaClient, UserRole } from "@prisma/client";
 import type { Request, Response } from "express";
 import type { AppConfig } from "../config/env.js";
 import { AppError } from "./errors.js";
+import {
+  ALL_PERMISSION_KEYS,
+  DEFAULT_SYSTEM_PERMISSIONS,
+} from "./permissionCatalog.js";
 
 export const SESSION_COOKIE_NAME = "campusdesk_session";
 
@@ -11,12 +15,104 @@ export interface AuthenticatedUser {
   username: string;
   email: string;
   role: UserRole;
+  userTypeId: number | null;
+  userTypeCode: string;
+  userTypeName: string;
+  isSuperAdmin: boolean;
+  permissions: string[];
   fullName: string;
   departmentId: number | null;
   departmentName: string | null;
   departmentCode: string | null;
   isActive: boolean;
   rawToken: string;
+}
+
+const SYSTEM_TYPE_DISPLAY_NAMES: Record<string, string> = {
+  super_admin: "Super Admin",
+  hod: "HOD",
+  professor: "Professor",
+  student: "Student",
+  custom: "Custom User",
+};
+
+/**
+ * Resolves the authoritative set of enabled permission keys for a user record
+ * loaded with its `userType` and `userType.permissions` relation.
+ *
+ * Security invariants:
+ * - Super Admin is determined ONLY by `userType.isSuperAdmin === true` or `role === "super_admin"`.
+ * - A custom user type named "Administrator" has `isSuperAdmin === false` and gets only
+ *   its explicitly enabled database permissions.
+ * - Unknown / unconfigured permissions default to OFF (deny-by-default).
+ */
+export function resolveUserPermissionsAndType(user: {
+  role: UserRole;
+  userTypeId: number | null;
+  userType?: {
+    id: number;
+    code: string;
+    name: string;
+    isSuperAdmin: boolean;
+    permissions?: Array<{
+      isEnabled: boolean;
+      permission: { permissionKey: string; isActive: boolean };
+    }>;
+  } | null;
+}): {
+  userTypeId: number | null;
+  userTypeCode: string;
+  userTypeName: string;
+  isSuperAdmin: boolean;
+  permissions: string[];
+} {
+  const isSuperAdmin = Boolean(user.userType?.isSuperAdmin || user.role === "super_admin");
+  const userTypeId = user.userType?.id ?? user.userTypeId ?? null;
+  const userTypeCode = user.userType?.code ?? user.role;
+  const userTypeName =
+    user.userType?.name ?? SYSTEM_TYPE_DISPLAY_NAMES[user.role] ?? "User";
+
+  if (isSuperAdmin) {
+    return {
+      userTypeId,
+      userTypeCode,
+      userTypeName,
+      isSuperAdmin: true,
+      permissions: [...ALL_PERMISSION_KEYS],
+    };
+  }
+
+  if (user.userType && Array.isArray(user.userType.permissions)) {
+    const enabled = user.userType.permissions
+      .filter((entry) => entry.isEnabled && entry.permission?.isActive)
+      .map((entry) => entry.permission.permissionKey);
+    return {
+      userTypeId,
+      userTypeCode,
+      userTypeName,
+      isSuperAdmin: false,
+      permissions: enabled,
+    };
+  }
+
+  // Fallback only if a legacy row has not yet been backfilled to a UserType record
+  if (user.role === "hod" || user.role === "professor" || user.role === "student") {
+    return {
+      userTypeId,
+      userTypeCode,
+      userTypeName,
+      isSuperAdmin: false,
+      permissions: [...DEFAULT_SYSTEM_PERMISSIONS[user.role]],
+    };
+  }
+
+  return {
+    userTypeId,
+    userTypeCode,
+    userTypeName,
+    isSuperAdmin: false,
+    permissions: [],
+  };
 }
 
 export function hashSessionToken(rawToken: string, secretKey: string): string {
@@ -116,7 +212,21 @@ export async function resolveUserFromRequest(
     where: { tokenHash },
     include: {
       user: {
-        include: { department: true },
+        include: {
+          department: true,
+          userType: {
+            include: {
+              permissions: {
+                where: { isEnabled: true },
+                include: {
+                  permission: {
+                    select: { permissionKey: true, isActive: true },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     },
   });
@@ -131,11 +241,18 @@ export async function resolveUserFromRequest(
     throw new AppError("FORBIDDEN", "User account is deactivated.");
   }
 
+  const resolved = resolveUserPermissionsAndType(session.user);
+
   return {
     id: session.user.id,
     username: session.user.username,
     email: session.user.email,
     role: session.user.role,
+    userTypeId: resolved.userTypeId,
+    userTypeCode: resolved.userTypeCode,
+    userTypeName: resolved.userTypeName,
+    isSuperAdmin: resolved.isSuperAdmin,
+    permissions: resolved.permissions,
     fullName: session.user.fullName,
     departmentId: session.user.departmentId,
     departmentName: session.user.department?.name ?? null,
@@ -154,6 +271,9 @@ export function requireAuth(user: AuthenticatedUser | null): AuthenticatedUser {
 
 export function requireRoles(user: AuthenticatedUser | null, ...roles: UserRole[]): AuthenticatedUser {
   const authed = requireAuth(user);
+  if (authed.isSuperAdmin || authed.role === "super_admin") {
+    return authed;
+  }
   if (!roles.includes(authed.role)) {
     throw new AppError("FORBIDDEN", `Access denied. Permitted roles: ${roles.join(", ")}.`);
   }

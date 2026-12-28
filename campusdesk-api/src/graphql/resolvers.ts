@@ -4,15 +4,21 @@ import type { AppConfig } from "../config/env.js";
 import { AppError } from "../security/errors.js";
 import { verifyPassword } from "../security/password.js";
 import {
+  requireAnyPermission,
+  requirePermission,
+  requireSuperAdmin,
+} from "../security/permissions.js";
+import {
   clearSessionCookie,
   createSession,
   LoginRateLimiter,
   requireAuth,
-  requireRoles,
+  resolveUserPermissionsAndType,
   revokeSession,
   setSessionCookie,
   type AuthenticatedUser,
 } from "../security/session.js";
+import * as accessControlService from "../services/accessControlService.js";
 import { recordAuditLog } from "../services/auditService.js";
 import * as courseService from "../services/courseService.js";
 import * as dashboardService from "../services/dashboardService.js";
@@ -40,6 +46,11 @@ export const resolvers = {
         username: u.username,
         email: u.email,
         role: u.role,
+        userTypeId: u.userTypeId,
+        userTypeCode: u.userTypeCode,
+        userTypeName: u.userTypeName,
+        isSuperAdmin: u.isSuperAdmin,
+        permissions: u.permissions,
         fullName: u.fullName,
         departmentId: u.departmentId,
         departmentName: u.departmentName,
@@ -54,31 +65,55 @@ export const resolvers = {
     },
 
     notifications: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "dashboard.notifications");
       return dashboardService.getNotifications(ctx.prisma, u);
     },
 
     dashboardSummary: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "dashboard.view");
       return dashboardService.getDashboardSummary(ctx.prisma, u);
+    },
+
+    userTypes: (_: unknown, __: unknown, ctx: GraphQLContext) => {
+      requireAnyPermission(
+        ctx.user,
+        "users.view",
+        "users.create",
+        "users.edit",
+        "users.manage_types",
+        "access_control.manage"
+      );
+      return accessControlService.listUserTypes(ctx.prisma);
+    },
+
+    accessControlMatrix: (_: unknown, __: unknown, ctx: GraphQLContext) => {
+      requireSuperAdmin(ctx.user);
+      requirePermission(ctx.user, "access_control.manage");
+      return accessControlService.getAccessControlMatrix(ctx.prisma);
     },
 
     users: (
       _: unknown,
-      args: { role?: UserRole | null; search?: string | null },
+      args: { role?: UserRole | null; userTypeId?: number | null; search?: string | null },
       ctx: GraphQLContext
     ) => {
-      const u = requireAuth(ctx.user);
+      const u = requireAnyPermission(
+        ctx.user,
+        "users.view",
+        "fees.create",
+        "exams.create",
+        "courses.create"
+      );
       return userService.listUsers(ctx.prisma, u, args);
     },
 
     user: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
-      requireRoles(ctx.user, "hod");
+      requirePermission(ctx.user, "users.view");
       return userService.getUserById(ctx.prisma, args.id);
     },
 
     myProfile: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "profile.view");
       return profileService.getMyProfile(ctx.prisma, u);
     },
 
@@ -87,17 +122,17 @@ export const resolvers = {
       args: { profileType?: ProfileType | null; status?: ProfileStatus | null },
       ctx: GraphQLContext
     ) => {
-      requireRoles(ctx.user, "hod");
+      requirePermission(ctx.user, "approvals.view");
       return profileService.listProfilesForReview(ctx.prisma, args);
     },
 
     courses: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "courses.view");
       return courseService.listCourses(ctx.prisma, u);
     },
 
     course: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "courses.view");
       return courseService.getCourseDetail(ctx.prisma, u, args.id);
     },
 
@@ -106,22 +141,22 @@ export const resolvers = {
       args: { subject?: string | null; search?: string | null },
       ctx: GraphQLContext
     ) => {
-      requireAuth(ctx.user);
+      requirePermission(ctx.user, "library.view");
       return libraryService.listLibraryBooks(ctx.prisma, args);
     },
 
     feesDashboard: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "fees.view");
       return feeService.listFees(ctx.prisma, u);
     },
 
     exams: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "exams.view");
       return examService.listExams(ctx.prisma, u);
     },
 
     exam: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
-      const u = requireAuth(ctx.user);
+      const u = requirePermission(ctx.user, "exams.view");
       return examService.getExamDetail(ctx.prisma, u, args.id);
     },
   },
@@ -141,7 +176,21 @@ export const resolvers = {
 
       const user = await ctx.prisma.user.findFirst({
         where: { OR: [{ username: ident }, { email: ident }] },
-        include: { department: true },
+        include: {
+          department: true,
+          userType: {
+            include: {
+              permissions: {
+                where: { isEnabled: true },
+                include: {
+                  permission: {
+                    select: { permissionKey: true, isActive: true },
+                  },
+                },
+              },
+            },
+          },
+        },
       });
 
       if (!user || !verifyPassword(args.password, user.passwordHash)) {
@@ -152,7 +201,7 @@ export const resolvers = {
       if (!user.isActive) {
         throw new AppError(
           "FORBIDDEN",
-          "This account has been deactivated. Contact the HOD office."
+          "This account has been deactivated. Contact the administrator."
         );
       }
 
@@ -167,6 +216,8 @@ export const resolvers = {
         entityId: user.id,
       });
 
+      const resolved = resolveUserPermissionsAndType(user);
+
       return {
         accessToken: rawToken,
         tokenType: "bearer",
@@ -175,6 +226,11 @@ export const resolvers = {
           username: user.username,
           email: user.email,
           role: user.role,
+          userTypeId: resolved.userTypeId,
+          userTypeCode: resolved.userTypeCode,
+          userTypeName: resolved.userTypeName,
+          isSuperAdmin: resolved.isSuperAdmin,
+          permissions: resolved.permissions,
           fullName: user.fullName,
           departmentId: user.departmentId,
           departmentName: user.department?.name ?? null,
@@ -191,13 +247,33 @@ export const resolvers = {
       return { loggedOut: true };
     },
 
+    createUserType: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
+      const actor = requireSuperAdmin(ctx.user);
+      requirePermission(actor, "users.manage_types");
+      return accessControlService.createUserType(ctx.prisma, actor, args.input);
+    },
+
+    updateAccessControlMatrix: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
+      const actor = requireSuperAdmin(ctx.user);
+      requirePermission(actor, "access_control.manage");
+      return accessControlService.updateAccessControlMatrix(ctx.prisma, actor, args.input);
+    },
+
     createUser: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod");
+      const actor = requirePermission(ctx.user, "users.create");
       return userService.createUser(ctx.prisma, actor, args.input);
     },
 
     updateUser: (_: unknown, args: { id: number; input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod");
+      const raw = (args.input ?? {}) as Record<string, unknown>;
+      const keys = Object.keys(raw).filter((k) => raw[k] !== undefined);
+      const isOnlyActivationToggle = keys.length === 1 && keys[0] === "isActive";
+      const actor = isOnlyActivationToggle
+        ? requirePermission(ctx.user, "users.activate")
+        : requirePermission(ctx.user, "users.edit");
+      if (raw.isActive !== undefined && !isOnlyActivationToggle) {
+        requirePermission(actor, "users.activate");
+      }
       return userService.updateUser(ctx.prisma, actor, args.id, args.input);
     },
 
@@ -206,22 +282,22 @@ export const resolvers = {
       args: { id: number; newPassword: string },
       ctx: GraphQLContext
     ) => {
-      const actor = requireRoles(ctx.user, "hod");
+      const actor = requirePermission(ctx.user, "users.reset_password");
       return userService.resetUserPassword(ctx.prisma, actor, args.id, args.newPassword);
     },
 
     deleteUser: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod");
+      const actor = requirePermission(ctx.user, "users.delete");
       return userService.deleteUser(ctx.prisma, actor, args.id);
     },
 
     updateMyProfile: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
-      const u = requireRoles(ctx.user, "student", "professor");
+      const u = requirePermission(ctx.user, "profile.edit");
       return profileService.updateMyProfile(ctx.prisma, u, args.input);
     },
 
     submitMyProfile: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      const u = requireRoles(ctx.user, "student", "professor");
+      const u = requirePermission(ctx.user, "profile.submit");
       return profileService.submitMyProfile(ctx.prisma, u);
     },
 
@@ -230,7 +306,7 @@ export const resolvers = {
       args: { profileType: ProfileType; profileId: number; reason?: string | null },
       ctx: GraphQLContext
     ) => {
-      const actor = requireRoles(ctx.user, "hod");
+      const actor = requirePermission(ctx.user, "approvals.approve");
       return profileService.transitionProfileByHod(ctx.prisma, actor, {
         profileType: args.profileType,
         profileId: args.profileId,
@@ -245,7 +321,7 @@ export const resolvers = {
       args: { profileType: ProfileType; profileId: number; reason: string },
       ctx: GraphQLContext
     ) => {
-      const actor = requireRoles(ctx.user, "hod");
+      const actor = requirePermission(ctx.user, "approvals.reject");
       return profileService.transitionProfileByHod(ctx.prisma, actor, {
         profileType: args.profileType,
         profileId: args.profileId,
@@ -260,7 +336,7 @@ export const resolvers = {
       args: { profileType: ProfileType; profileId: number; reason?: string | null },
       ctx: GraphQLContext
     ) => {
-      const actor = requireRoles(ctx.user, "hod");
+      const actor = requirePermission(ctx.user, "approvals.reopen");
       return profileService.transitionProfileByHod(ctx.prisma, actor, {
         profileType: args.profileType,
         profileId: args.profileId,
@@ -271,23 +347,23 @@ export const resolvers = {
     },
 
     createCourse: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "courses.create");
       return courseService.createCourse(ctx.prisma, actor, args.input);
     },
 
     updateCourse: (_: unknown, args: { id: number; input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "courses.edit");
       return courseService.updateCourse(ctx.prisma, actor, args.id, args.input);
     },
 
     deleteCourse: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "courses.delete");
       return courseService.deleteCourse(ctx.prisma, actor, args.id);
     },
 
     registerForCourse: (_: unknown, args: { courseId: number }, ctx: GraphQLContext) => {
-      const student = requireRoles(ctx.user, "student");
-      return courseService.registerForCourse(ctx.prisma, student, args.courseId);
+      const actor = requirePermission(ctx.user, "courses.register");
+      return courseService.registerForCourse(ctx.prisma, actor, args.courseId);
     },
 
     createActivity: (
@@ -295,7 +371,7 @@ export const resolvers = {
       args: { courseId: number; input: unknown },
       ctx: GraphQLContext
     ) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "courses.manage_activities");
       return courseService.createActivity(ctx.prisma, actor, args.courseId, args.input);
     },
 
@@ -304,8 +380,8 @@ export const resolvers = {
       args: { activityId: number; answers: string[] },
       ctx: GraphQLContext
     ) => {
-      const student = requireRoles(ctx.user, "student");
-      return courseService.submitActivity(ctx.prisma, student, args.activityId, args.answers);
+      const actor = requirePermission(ctx.user, "courses.submit_activities");
+      return courseService.submitActivity(ctx.prisma, actor, args.activityId, args.answers);
     },
 
     gradeSubmission: (
@@ -313,7 +389,7 @@ export const resolvers = {
       args: { submissionId: number; marksAwarded: number; feedback?: string | null },
       ctx: GraphQLContext
     ) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "courses.grade_submissions");
       return courseService.gradeSubmission(ctx.prisma, actor, args.submissionId, {
         marksAwarded: args.marksAwarded,
         feedback: args.feedback ?? "",
@@ -321,22 +397,22 @@ export const resolvers = {
     },
 
     updateLibraryBook: (_: unknown, args: { id: number; input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "library.edit");
       return libraryService.updateLibraryBook(ctx.prisma, actor, args.id, args.input);
     },
 
     deleteLibraryBook: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "library.delete");
       return libraryService.deleteLibraryBook(ctx.prisma, ctx.config, actor, args.id);
     },
 
     createFeeAssignment: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "fees.create");
       return feeService.createFeeAssignment(ctx.prisma, actor, args.input);
     },
 
     updateFeeAssignment: (_: unknown, args: { id: number; input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "fees.edit");
       return feeService.updateFeeAssignment(ctx.prisma, actor, args.id, args.input);
     },
 
@@ -345,28 +421,28 @@ export const resolvers = {
       args: { feeId: number; input: unknown },
       ctx: GraphQLContext
     ) => {
-      const student = requireRoles(ctx.user, "student");
-      return feeService.processDemoPayment(ctx.prisma, student, args.feeId, args.input);
+      const actor = requirePermission(ctx.user, "fees.process_payment");
+      return feeService.processDemoPayment(ctx.prisma, actor, args.feeId, args.input);
     },
 
     createExam: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "exams.create");
       return examService.createExam(ctx.prisma, actor, args.input);
     },
 
     updateExam: (_: unknown, args: { id: number; input: unknown }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "exams.edit");
       return examService.updateExam(ctx.prisma, actor, args.id, args.input);
     },
 
     deleteExam: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "exams.delete");
       return examService.deleteExam(ctx.prisma, actor, args.id);
     },
 
     startExamAttempt: (_: unknown, args: { examId: number }, ctx: GraphQLContext) => {
-      const student = requireRoles(ctx.user, "student");
-      return examService.startExamAttempt(ctx.prisma, student, args.examId);
+      const actor = requirePermission(ctx.user, "exams.attempt");
+      return examService.startExamAttempt(ctx.prisma, actor, args.examId);
     },
 
     saveExamProgress: (
@@ -374,8 +450,8 @@ export const resolvers = {
       args: { examId: number; answers: Array<{ questionId: number; answerText: string }> },
       ctx: GraphQLContext
     ) => {
-      const student = requireRoles(ctx.user, "student");
-      return examService.saveExamProgress(ctx.prisma, student, args.examId, args.answers);
+      const actor = requirePermission(ctx.user, "exams.attempt");
+      return examService.saveExamProgress(ctx.prisma, actor, args.examId, args.answers);
     },
 
     submitExamAttempt: (
@@ -383,8 +459,8 @@ export const resolvers = {
       args: { examId: number; answers: Array<{ questionId: number; answerText: string }> },
       ctx: GraphQLContext
     ) => {
-      const student = requireRoles(ctx.user, "student");
-      return examService.submitExamAttempt(ctx.prisma, student, args.examId, args.answers);
+      const actor = requirePermission(ctx.user, "exams.attempt");
+      return examService.submitExamAttempt(ctx.prisma, actor, args.examId, args.answers);
     },
 
     evaluateExamAttempt: (
@@ -395,7 +471,7 @@ export const resolvers = {
       },
       ctx: GraphQLContext
     ) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "exams.evaluate");
       return examService.evaluateExamAttempt(ctx.prisma, actor, args.attemptId, {
         evaluations: args.evaluations.map((e) => ({
           questionId: e.questionId,
@@ -406,7 +482,7 @@ export const resolvers = {
     },
 
     publishExamResults: (_: unknown, args: { examId: number }, ctx: GraphQLContext) => {
-      const actor = requireRoles(ctx.user, "hod", "professor");
+      const actor = requirePermission(ctx.user, "exams.publish_results");
       return examService.publishExamResults(ctx.prisma, actor, args.examId);
     },
   },

@@ -2,7 +2,7 @@ import { getStoredToken, HELPBOT_BRIDGE_URL } from "../graphql/client";
 
 export interface HelpBotHostUser {
   id: number;
-  role: "hod" | "professor" | "student";
+  role: "super_admin" | "hod" | "professor" | "student" | "custom";
   fullName: string;
   username: string;
 }
@@ -51,7 +51,7 @@ let mountInFlight: Promise<HelpBotMountResult> | null = null;
 export function mapErpRoleToHelpBotRole(
   role: HelpBotHostUser["role"]
 ): "admin" | "staff" | "student" {
-  if (role === "hod") return "admin";
+  if (role === "super_admin" || role === "hod") return "admin";
   if (role === "professor") return "staff";
   return "student";
 }

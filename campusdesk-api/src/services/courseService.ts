@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "../security/errors.js";
+import { hasPermission } from "../security/permissions.js";
 import type { AuthenticatedUser } from "../security/session.js";
 import { recordAuditLog } from "./auditService.js";
 
@@ -404,7 +405,7 @@ export async function updateCourse(
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.departmentId !== undefined ? { departmentId: input.departmentId } : {}),
-      ...(actor.role === "hod" && input.professorId !== undefined
+      ...((actor.role === "hod" || actor.role === "super_admin" || actor.isSuperAdmin) && input.professorId !== undefined
         ? { professorId: input.professorId }
         : {}),
       ...(input.academicYear !== undefined ? { academicYear: input.academicYear } : {}),

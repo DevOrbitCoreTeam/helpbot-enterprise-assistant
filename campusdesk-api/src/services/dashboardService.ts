@@ -59,7 +59,7 @@ export async function getNotifications(
 ): Promise<NotificationItem[]> {
   const items: NotificationItem[] = [];
 
-  if (user.role === "hod") {
+  if (user.role === "hod" || user.role === "super_admin" || user.isSuperAdmin || user.role === "custom") {
     const [pendingStu, pendingProf, unpaidFees] = await Promise.all([
       prisma.studentProfile.count({ where: { status: "Submitted" } }),
       prisma.professorProfile.count({ where: { status: "Submitted" } }),
@@ -206,7 +206,7 @@ export async function getNotifications(
 }
 
 export async function getDashboardSummary(prisma: PrismaClient, user: AuthenticatedUser) {
-  if (user.role === "hod") {
+  if (user.role === "hod" || user.role === "super_admin" || user.isSuperAdmin || user.role === "custom") {
     const [
       totalStudents,
       totalProfessors,
@@ -235,7 +235,7 @@ export async function getDashboardSummary(prisma: PrismaClient, user: Authentica
     const totalCollected = Number(feeAgg._sum.paidAmount ?? 0);
 
     return {
-      role: "hod" as const,
+      role: user.role,
       profileStatus: "Approved",
       metrics: {
         totalStudents,

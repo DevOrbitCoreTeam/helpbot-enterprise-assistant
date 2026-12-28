@@ -1,8 +1,10 @@
 export const typeDefs = `#graphql
   enum UserRole {
+    super_admin
     hod
     professor
     student
+    custom
   }
 
   enum ProfileStatus {
@@ -52,11 +54,52 @@ export const typeDefs = `#graphql
     name: String!
   }
 
+  type UserType {
+    id: Int!
+    code: String!
+    name: String!
+    description: String!
+    baseRole: UserRole!
+    isSystem: Boolean!
+    isSuperAdmin: Boolean!
+    isActive: Boolean!
+    displayOrder: Int!
+    createdAt: String!
+  }
+
+  type PermissionItem {
+    id: Int!
+    permissionKey: String!
+    module: String!
+    moduleLabel: String!
+    feature: String!
+    description: String!
+    displayOrder: Int!
+    superAdminOnly: Boolean!
+  }
+
+  type PermissionMatrixEntry {
+    userTypeId: Int!
+    permissionKey: String!
+    isEnabled: Boolean!
+  }
+
+  type AccessControlMatrix {
+    userTypes: [UserType!]!
+    permissions: [PermissionItem!]!
+    entries: [PermissionMatrixEntry!]!
+  }
+
   type AuthUser {
     id: Int!
     username: String!
     email: String!
     role: UserRole!
+    userTypeId: Int
+    userTypeCode: String!
+    userTypeName: String!
+    isSuperAdmin: Boolean!
+    permissions: [String!]!
     fullName: String!
     departmentId: Int
     departmentName: String
@@ -208,6 +251,10 @@ export const typeDefs = `#graphql
     username: String!
     email: String!
     role: UserRole!
+    userTypeId: Int
+    userTypeCode: String!
+    userTypeName: String!
+    isSuperAdmin: Boolean!
     fullName: String!
     departmentId: Int
     departmentName: String
@@ -556,11 +603,27 @@ export const typeDefs = `#graphql
     examId: Int!
   }
 
+  input UserTypeCreateInput {
+    name: String!
+    description: String
+  }
+
+  input PermissionUpdateItemInput {
+    userTypeId: Int!
+    permissionKey: String!
+    isEnabled: Boolean!
+  }
+
+  input PermissionMatrixUpdateInput {
+    updates: [PermissionUpdateItemInput!]!
+  }
+
   input UserCreateInput {
     username: String!
     email: String!
     password: String!
-    role: UserRole!
+    role: UserRole
+    userTypeId: Int
     fullName: String!
     departmentId: Int
     isActive: Boolean
@@ -573,6 +636,7 @@ export const typeDefs = `#graphql
     email: String
     fullName: String
     role: UserRole
+    userTypeId: Int
     departmentId: Int
     isActive: Boolean
   }
@@ -701,7 +765,10 @@ export const typeDefs = `#graphql
     notifications: [NotificationItem!]!
     dashboardSummary: DashboardSummary!
 
-    users(role: UserRole, search: String): [UserRecord!]!
+    userTypes: [UserType!]!
+    accessControlMatrix: AccessControlMatrix!
+
+    users(role: UserRole, userTypeId: Int, search: String): [UserRecord!]!
     user(id: Int!): UserRecord!
 
     myProfile: MyProfile!
@@ -721,6 +788,9 @@ export const typeDefs = `#graphql
   type Mutation {
     login(identifier: String!, password: String!): AuthPayload!
     logout: LogoutPayload!
+
+    createUserType(input: UserTypeCreateInput!): UserType!
+    updateAccessControlMatrix(input: PermissionMatrixUpdateInput!): AccessControlMatrix!
 
     createUser(input: UserCreateInput!): UserRecord!
     updateUser(id: Int!, input: UserUpdateInput!): UserRecord!

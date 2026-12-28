@@ -363,7 +363,7 @@ export const ConfirmDialogLoadingSkeleton: React.FC<{ label: string }> = ({ labe
 
 export const DashboardSkeleton: React.FC<{
   kpiCount?: number;
-  role?: "hod" | "professor" | "student";
+  role?: "super_admin" | "hod" | "professor" | "student" | "custom";
 }> = ({ kpiCount = 4, role }) => {
   if (role === "student") {
     return (

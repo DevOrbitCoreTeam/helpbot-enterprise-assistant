@@ -26,9 +26,14 @@ interface CourseRow {
 }
 
 export const CoursesPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const role = user?.role || "student";
-  const canManage = role === "hod" || role === "professor";
+  const hasPerms = Array.isArray(user?.permissions);
+  const canCreate = hasPerms ? hasPermission("courses.create") : role === "hod" || role === "professor" || role === "super_admin";
+  const canEdit = hasPerms ? hasPermission("courses.edit") : role === "hod" || role === "professor" || role === "super_admin";
+  const canDelete = hasPerms ? hasPermission("courses.delete") : role === "hod" || role === "professor" || role === "super_admin";
+  const canRegister = hasPerms ? hasPermission("courses.register") : role === "student";
+  const canManage = canCreate || canEdit || canDelete;
 
   const { data, loading, error: queryError, refetch } = useQuery<{ courses: CourseRow[] }>(
     COURSES_QUERY
@@ -96,7 +101,7 @@ export const CoursesPage: React.FC = () => {
             </p>
           </div>
           <div className="toolbar">
-            {canManage && (
+            {canCreate && (
               <Link className="btn btn-primary" to="/courses/new">
                 Add Course
               </Link>
@@ -189,7 +194,7 @@ export const CoursesPage: React.FC = () => {
                         <Link className="btn btn-sm" to={`/courses/${c.id}`}>
                           View
                         </Link>
-                        {role === "student" && !c.isRegistered && (
+                        {canRegister && !c.isRegistered && (
                           <button
                             type="button"
                             className="btn btn-sm btn-primary"
@@ -198,12 +203,12 @@ export const CoursesPage: React.FC = () => {
                             Register
                           </button>
                         )}
-                        {canManage && (
+                        {canEdit && (
                           <Link className="btn btn-sm" to={`/courses/${c.id}/edit`}>
                             Edit
                           </Link>
                         )}
-                        {canManage && (
+                        {canDelete && (
                           <button
                             type="button"
                             className="btn btn-sm btn-subtle-danger"

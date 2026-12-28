@@ -29,6 +29,15 @@ import {
   unmountHelpBotWidget,
 } from "../src/integrations/helpbot-loader";
 import { CAMPUSDESK_TOKENS } from "../src/theme/tokens";
+import { MemoryRouter } from "react-router-dom";
+import { MockedProvider } from "@apollo/client/testing";
+import { DashboardPage } from "../src/pages/DashboardPage";
+import { DASHBOARD_SUMMARY_QUERY } from "../src/graphql/operations";
+import {
+  formatCurrency,
+  getFeeCardPresentation,
+  getProfileCardPresentation,
+} from "../src/utils/dashboardHelpers";
 import { StudentIdCardModal } from "../src/components/StudentIdCardModal";
 import {
   calculateProfileCompletion,
@@ -36,6 +45,19 @@ import {
   getInitials,
   validateProfilePhotoFile,
 } from "../src/utils/profileHelpers";
+
+
+const mockAuthState: {
+  user: { id: number; role: "hod" | "professor" | "student"; fullName: string; username: string } | null;
+  loading: boolean;
+} = {
+  user: { id: 3, role: "student", fullName: "Maya Chen", username: "stu.mayachen" },
+  loading: false,
+};
+
+vi.mock("../src/context/AuthContext", () => ({
+  useAuth: () => mockAuthState,
+}));
 
 interface SampleRow {
   id: number;
@@ -403,5 +425,319 @@ describe("CampusDesk React Frontend", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close Preview" }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("formats zero and positive outstanding fee statuses with strict semantic tones", () => {
+    expect(formatCurrency(0)).toBe("$0.00");
+    expect(formatCurrency(1250.5)).toBe("$1,250.50");
+
+    const zeroSettled = getFeeCardPresentation({
+      outstandingBalance: 0,
+      feePaymentStatus: "Settled",
+      totalFeeItems: 2,
+      paidReceiptCount: 2,
+    });
+    expect(zeroSettled.tone).toBe("success");
+    expect(zeroSettled.badgeText).toBe("No Balance Due");
+    expect(zeroSettled.serviceChipText).toBe("Paid");
+
+    const pendingFee = getFeeCardPresentation({
+      outstandingBalance: 450,
+      feePaymentStatus: "Pending",
+      totalFeeItems: 1,
+      nextFeeDueDate: "2026-11-15",
+    });
+    expect(pendingFee.tone).toBe("warning");
+    expect(pendingFee.badgeText).toBe("Payment Pending");
+
+    const overdueFee = getFeeCardPresentation({
+      outstandingBalance: 300,
+      feePaymentStatus: "Overdue",
+      totalFeeItems: 1,
+      nextFeeDueDate: "2026-09-01",
+    });
+    expect(overdueFee.tone).toBe("danger");
+    expect(overdueFee.badgeText).toBe("Overdue");
+
+    expect(getProfileCardPresentation("Draft", 75).badgeText).toBe("Action Required");
+    expect(getProfileCardPresentation("Approved", 100).badgeTone).toBe("success");
+  });
+
+  it("renders student DashboardSkeleton with 4 KPI cards and 5 service tile placeholders", () => {
+    const { container } = render(<DashboardSkeleton role="student" />);
+    expect(screen.getByRole("status", { name: "Loading dashboard metrics" })).toHaveAttribute(
+      "aria-busy",
+      "true"
+    );
+    expect(container.querySelectorAll(".dash-kpi-card").length).toBe(4);
+    expect(container.querySelectorAll(".dash-service-tile").length).toBe(5);
+  });
+
+  it("renders redesigned Student Dashboard with real metrics, green zero balance, service tiles, courses, deadlines, and announcements", async () => {
+    mockAuthState.user = {
+      id: 3,
+      role: "student",
+      fullName: "Maya Chen",
+      username: "stu.mayachen",
+    };
+
+    const studentMocks = [
+      {
+        request: { query: DASHBOARD_SUMMARY_QUERY },
+        result: {
+          data: {
+            dashboardSummary: {
+              role: "student",
+              profileStatus: "Draft",
+              metrics: {
+                totalStudents: null,
+                totalProfessors: null,
+                totalCourses: null,
+                pendingProfileApprovals: null,
+                courseRegistrations: null,
+                publishedExams: null,
+                examAttempts: null,
+                totalFeesAssigned: null,
+                totalFeesCollected: null,
+                outstandingFees: null,
+                assignedCourses: null,
+                enrolledStudents: null,
+                pendingActivityReviews: null,
+                managedExams: null,
+                registeredCourses: 2,
+                completedActivities: 1,
+                totalActivities: 4,
+                pendingActivities: 3,
+                assignedExams: 1,
+                openExams: 1,
+                libraryBookCount: 14,
+                outstandingBalance: 0,
+                totalFeeItems: 1,
+                pendingFeeCount: 0,
+                partialFeeCount: 0,
+                overdueFeeCount: 0,
+                paidReceiptCount: 1,
+              },
+              studentDashboard: {
+                profile: {
+                  status: "Draft",
+                  completionPercent: 75,
+                  completedFields: 6,
+                  totalFields: 8,
+                  photoUrl: "",
+                  academicYear: "2026-2027",
+                  program: "B.Sc. Computer Science",
+                  rejectionReason: null,
+                  submittedAt: null,
+                  reviewedAt: null,
+                },
+                academicYear: "2026-2027",
+                courseCodes: ["CS201", "CS204"],
+                averageCourseProgress: 38,
+                activeCourses: [
+                  {
+                    id: 10,
+                    code: "CS201",
+                    name: "Data Structures & Algorithms",
+                    professorName: "Prof. Marcus Navarro",
+                    departmentName: "Computer Science",
+                    academicYear: "2026-2027",
+                    duration: "16 Weeks",
+                    registrationStatus: "Registered",
+                    progressPercent: 50,
+                    completedActivities: 1,
+                    totalActivities: 2,
+                  },
+                ],
+                nextActivity: {
+                  id: 101,
+                  courseId: 10,
+                  courseCode: "CS201",
+                  title: "Lab Assignment 2",
+                  deadline: "2026-10-20",
+                },
+                nextExamTitle: "Mid-Term Exam",
+                nextExamAt: "2026-11-12T10:00:00.000Z",
+                feePaymentStatus: "Settled",
+                nextFeeDueDate: null,
+                upcomingItems: [
+                  {
+                    id: "profile-action-draft",
+                    type: "profile",
+                    title: "Submit Profile to HOD Office",
+                    subtitle: "Complete your profile details",
+                    dueAt: null,
+                    dueLabel: "Action Required",
+                    module: "My Profile",
+                    priority: "high",
+                    statusLabel: "High priority",
+                    route: "/profile",
+                  },
+                ],
+                announcements: [
+                  {
+                    id: "ann-exam-1",
+                    title: "Mid-Term Exam Scheduled",
+                    description: "CS201 • Starts Nov 12",
+                    publishedAt: "2026-10-12T08:00:00.000Z",
+                    isNew: true,
+                    category: "Examination",
+                    priority: "high",
+                    route: "/exams",
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    ];
+
+    const { container } = render(
+      <MockedProvider mocks={studentMocks} addTypename={false}>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </MockedProvider>
+    );
+
+    expect((await screen.findAllByText("2 Courses")).length).toBe(2);
+    expect(screen.getByText("1 / 4 Tasks")).toBeInTheDocument();
+    expect(screen.getByText("$0.00")).toBeInTheDocument();
+    expect(screen.getByText("No Balance Due")).toBeInTheDocument();
+    expect(container.querySelector(".dash-kpi-value.tone-success")).toHaveTextContent("$0.00");
+    expect(screen.getByText("14 Titles")).toBeInTheDocument();
+    expect(screen.getByText("CS201: Data Structures & Algorithms")).toBeInTheDocument();
+    expect(screen.getByText("Submit Profile to HOD Office")).toBeInTheDocument();
+    expect(screen.getByText("Mid-Term Exam Scheduled")).toBeInTheDocument();
+    // No non-functional View Full Calendar link
+    expect(screen.queryByText(/View Full Calendar/i)).toBeNull();
+  });
+
+  it("preserves Professor and HOD dashboards without regressions", async () => {
+    mockAuthState.user = {
+      id: 2,
+      role: "professor",
+      fullName: "Prof. Marcus Navarro",
+      username: "prof.navarro",
+    };
+
+    const profMocks = [
+      {
+        request: { query: DASHBOARD_SUMMARY_QUERY },
+        result: {
+          data: {
+            dashboardSummary: {
+              role: "professor",
+              profileStatus: "Approved",
+              metrics: {
+                totalStudents: null,
+                totalProfessors: null,
+                totalCourses: null,
+                pendingProfileApprovals: null,
+                courseRegistrations: null,
+                publishedExams: null,
+                examAttempts: null,
+                totalFeesAssigned: null,
+                totalFeesCollected: null,
+                outstandingFees: null,
+                assignedCourses: 3,
+                enrolledStudents: 42,
+                pendingActivityReviews: 5,
+                managedExams: 2,
+                registeredCourses: null,
+                completedActivities: null,
+                totalActivities: null,
+                pendingActivities: null,
+                assignedExams: null,
+                openExams: null,
+                libraryBookCount: null,
+                outstandingBalance: null,
+                totalFeeItems: null,
+                pendingFeeCount: null,
+                partialFeeCount: null,
+                overdueFeeCount: null,
+                paidReceiptCount: null,
+              },
+              studentDashboard: null,
+            },
+          },
+        },
+      },
+    ];
+
+    render(
+      <MockedProvider mocks={profMocks} addTypename={false}>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </MockedProvider>
+    );
+
+    expect(await screen.findByText("Faculty Actions")).toBeInTheDocument();
+    expect(screen.getByText("Assigned Courses")).toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
+
+    mockAuthState.user = {
+      id: 1,
+      role: "hod",
+      fullName: "Dr. Elena Vance",
+      username: "hod.admin",
+    };
+
+    const hodMocks = [
+      {
+        request: { query: DASHBOARD_SUMMARY_QUERY },
+        result: {
+          data: {
+            dashboardSummary: {
+              role: "hod",
+              profileStatus: "Approved",
+              metrics: {
+                totalStudents: 120,
+                totalProfessors: 18,
+                totalCourses: 24,
+                pendingProfileApprovals: 3,
+                courseRegistrations: 210,
+                publishedExams: 6,
+                examAttempts: 85,
+                totalFeesAssigned: 50000,
+                totalFeesCollected: 42000,
+                outstandingFees: 8000,
+                assignedCourses: null,
+                enrolledStudents: null,
+                pendingActivityReviews: null,
+                managedExams: null,
+                registeredCourses: null,
+                completedActivities: null,
+                totalActivities: null,
+                pendingActivities: null,
+                assignedExams: null,
+                openExams: null,
+                libraryBookCount: null,
+                outstandingBalance: null,
+                totalFeeItems: null,
+                pendingFeeCount: null,
+                partialFeeCount: null,
+                overdueFeeCount: null,
+                paidReceiptCount: null,
+              },
+              studentDashboard: null,
+            },
+          },
+        },
+      },
+    ];
+
+    render(
+      <MockedProvider mocks={hodMocks} addTypename={false}>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </MockedProvider>
+    );
+
+    expect(await screen.findByText("Administrative Operations")).toBeInTheDocument();
+    expect(screen.getByText("120")).toBeInTheDocument();
   });
 });

@@ -361,31 +361,138 @@ export const ConfirmDialogLoadingSkeleton: React.FC<{ label: string }> = ({ labe
    Page-Specific Layout-Matched Skeletons
    ========================================================================== */
 
-export const DashboardSkeleton: React.FC<{ kpiCount?: number }> = ({ kpiCount = 4 }) => (
-  <div
-    role="status"
-    aria-live="polite"
-    aria-busy="true"
-    aria-label="Loading dashboard metrics"
-  >
-    <KpiGridSkeleton count={kpiCount} />
-    <section className="card">
-      <div className="card-header">
-        <div className="erp-skeleton-stack" style={{ flex: 1 }}>
-          <Skeleton width={210} height={18} />
-          <Skeleton width={300} height={13} />
+export const DashboardSkeleton: React.FC<{
+  kpiCount?: number;
+  role?: "hod" | "professor" | "student";
+}> = ({ kpiCount = 4, role }) => {
+  if (role === "student") {
+    return (
+      <div
+        className="student-dashboard"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        aria-label="Loading dashboard metrics"
+      >
+        <div className="dash-kpi-grid" aria-hidden="true">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div key={idx} className="dash-kpi-card">
+              <div className="dash-kpi-top">
+                <Skeleton width={110} height={12} />
+                <Skeleton width={34} height={34} variant="circle" />
+              </div>
+              <div className="dash-kpi-main">
+                <Skeleton width="58%" height={26} radius={6} />
+                <Skeleton width="82%" height={13} />
+              </div>
+              <Skeleton width="100%" height={7} variant="pill" />
+            </div>
+          ))}
+        </div>
+
+        <section className="dash-section-card" aria-hidden="true">
+          <div className="dash-section-header">
+            <div className="erp-skeleton-stack" style={{ flex: 1 }}>
+              <Skeleton width={160} height={17} />
+              <Skeleton width={260} height={13} />
+            </div>
+          </div>
+          <div className="dash-services-grid">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div key={idx} className="dash-service-tile">
+                <div className="dash-service-tile-head">
+                  <Skeleton width={30} height={30} radius={8} />
+                  <div className="erp-skeleton-stack" style={{ flex: 1 }}>
+                    <Skeleton width="76%" height={14} />
+                    <Skeleton width="62%" height={11} />
+                  </div>
+                </div>
+                <Skeleton width={74} height={20} variant="pill" />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <div className="dash-lower-grid" aria-hidden="true">
+          <section className="dash-section-card">
+            <div className="dash-section-header">
+              <Skeleton width={190} height={17} />
+              <Skeleton width={96} height={14} />
+            </div>
+            <div className="dash-course-list">
+              {Array.from({ length: 2 }).map((_, idx) => (
+                <div key={idx} className="dash-course-item">
+                  <div className="erp-skeleton-stack" style={{ flex: 1 }}>
+                    <Skeleton width="66%" height={15} />
+                    <Skeleton width="48%" height={12} />
+                  </div>
+                  <div style={{ width: 140 }}>
+                    <Skeleton width="100%" height={7} variant="pill" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="dash-lower-right">
+            <section className="dash-section-card">
+              <div className="dash-section-header">
+                <Skeleton width={200} height={17} />
+              </div>
+              <div className="dash-feed-list">
+                {Array.from({ length: 3 }).map((_, idx) => (
+                  <div key={idx} className="dash-feed-item">
+                    <Skeleton width="75%" height={14} />
+                    <Skeleton width={68} height={20} variant="pill" />
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="dash-section-card">
+              <div className="dash-section-header">
+                <Skeleton width={180} height={17} />
+              </div>
+              <div className="dash-feed-list">
+                {Array.from({ length: 2 }).map((_, idx) => (
+                  <div key={idx} className="dash-announcement-item">
+                    <Skeleton width="72%" height={14} />
+                    <Skeleton width={48} height={12} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
         </div>
       </div>
-      <div className="toolbar">
-        <Skeleton width={144} height={36} radius={6} />
-        <Skeleton width={164} height={36} radius={6} />
-        <Skeleton width={132} height={36} radius={6} />
-        <Skeleton width={152} height={36} radius={6} />
-        <Skeleton width={138} height={36} radius={6} />
-      </div>
-    </section>
-  </div>
-);
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label="Loading dashboard metrics"
+    >
+      <KpiGridSkeleton count={kpiCount} />
+      <section className="card">
+        <div className="card-header">
+          <div className="erp-skeleton-stack" style={{ flex: 1 }}>
+            <Skeleton width={210} height={18} />
+            <Skeleton width={300} height={13} />
+          </div>
+        </div>
+        <div className="toolbar">
+          <Skeleton width={144} height={36} radius={6} />
+          <Skeleton width={164} height={36} radius={6} />
+          <Skeleton width={132} height={36} radius={6} />
+          <Skeleton width={152} height={36} radius={6} />
+          <Skeleton width={138} height={36} radius={6} />
+        </div>
+      </section>
+    </div>
+  );
+};
 
 export const CourseDetailSkeleton: React.FC = () => (
   <div

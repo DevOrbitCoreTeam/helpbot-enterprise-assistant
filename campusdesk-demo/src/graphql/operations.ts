@@ -66,6 +66,57 @@ export const DEPARTMENTS_QUERY = gql`
   }
 `;
 
+export const DEPARTMENTS_MANAGEMENT_QUERY = gql`
+  query DepartmentsManagement {
+    departments {
+      id
+      code
+      name
+      userCount
+      courseCount
+      libraryBookCount
+      createdAt
+    }
+  }
+`;
+
+export const CREATE_DEPARTMENT_MUTATION = gql`
+  mutation CreateDepartment($input: DepartmentCreateInput!) {
+    createDepartment(input: $input) {
+      id
+      code
+      name
+      userCount
+      courseCount
+      libraryBookCount
+      createdAt
+    }
+  }
+`;
+
+export const UPDATE_DEPARTMENT_MUTATION = gql`
+  mutation UpdateDepartment($id: Int!, $input: DepartmentUpdateInput!) {
+    updateDepartment(id: $id, input: $input) {
+      id
+      code
+      name
+      userCount
+      courseCount
+      libraryBookCount
+      createdAt
+    }
+  }
+`;
+
+export const DELETE_DEPARTMENT_MUTATION = gql`
+  mutation DeleteDepartment($id: Int!) {
+    deleteDepartment(id: $id) {
+      deleted
+      id
+    }
+  }
+`;
+
 export const NOTIFICATIONS_QUERY = gql`
   query Notifications {
     notifications {

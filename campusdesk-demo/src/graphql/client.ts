@@ -78,6 +78,7 @@ export const apolloClient = new ApolloClient({
     typePolicies: {
       Query: {
         fields: {
+          departments: { merge: false },
           users: { merge: false },
           courses: { merge: false },
           libraryBooks: { merge: false },

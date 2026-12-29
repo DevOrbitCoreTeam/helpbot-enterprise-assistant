@@ -22,6 +22,7 @@ import * as accessControlService from "../services/accessControlService.js";
 import { recordAuditLog } from "../services/auditService.js";
 import * as courseService from "../services/courseService.js";
 import * as dashboardService from "../services/dashboardService.js";
+import * as departmentService from "../services/departmentService.js";
 import * as examService from "../services/examService.js";
 import * as feeService from "../services/feeService.js";
 import * as libraryService from "../services/libraryService.js";
@@ -63,7 +64,7 @@ export const resolvers = {
 
     departments: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       requireAuth(ctx.user);
-      return dashboardService.listDepartments(ctx.prisma);
+      return departmentService.listDepartments(ctx.prisma);
     },
 
     notifications: (_: unknown, __: unknown, ctx: GraphQLContext) => {
@@ -301,6 +302,25 @@ export const resolvers = {
       await revokeSession(ctx.prisma, u.rawToken, ctx.config);
       clearSessionCookie(ctx.res, ctx.config);
       return { loggedOut: true };
+    },
+
+    createDepartment: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
+      const actor = requireSuperAdmin(ctx.user);
+      return departmentService.createDepartment(ctx.prisma, actor, args.input);
+    },
+
+    updateDepartment: (
+      _: unknown,
+      args: { id: number; input: unknown },
+      ctx: GraphQLContext
+    ) => {
+      const actor = requireSuperAdmin(ctx.user);
+      return departmentService.updateDepartment(ctx.prisma, actor, args.id, args.input);
+    },
+
+    deleteDepartment: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
+      const actor = requireSuperAdmin(ctx.user);
+      return departmentService.deleteDepartment(ctx.prisma, actor, args.id);
     },
 
     createUserType: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {

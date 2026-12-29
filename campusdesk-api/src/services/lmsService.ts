@@ -942,7 +942,16 @@ export async function listCourseMaterials(
       progress:
         scope === "student"
           ? { where: { studentId: user.id } }
-          : { select: { progressPercent: true, status: true } },
+          : {
+              select: {
+                pagesReadCount: true,
+                totalPages: true,
+                lastPageViewed: true,
+                progressPercent: true,
+                status: true,
+                lastViewedAt: true,
+              },
+            },
     },
   });
 

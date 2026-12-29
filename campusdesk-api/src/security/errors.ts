@@ -7,6 +7,7 @@ export type AppErrorCode =
   | "NOT_FOUND"
   | "CONFLICT"
   | "BAD_USER_INPUT"
+  | "PAYLOAD_TOO_LARGE"
   | "TOO_MANY_REQUESTS"
   | "INTERNAL_SERVER_ERROR";
 
@@ -34,6 +35,8 @@ function defaultStatusForCode(code: AppErrorCode): number {
       return 409;
     case "BAD_USER_INPUT":
       return 400;
+    case "PAYLOAD_TOO_LARGE":
+      return 413;
     case "TOO_MANY_REQUESTS":
       return 429;
     default:
@@ -49,6 +52,7 @@ const SAFE_CODES = new Set([
   "FORBIDDEN",
   "NOT_FOUND",
   "CONFLICT",
+  "PAYLOAD_TOO_LARGE",
   "TOO_MANY_REQUESTS",
 ]);
 

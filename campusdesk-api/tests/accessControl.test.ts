@@ -220,6 +220,22 @@ function createInMemoryAccessControlPrisma() {
 }
 
 describe("Super Admin Access Control — Backend Security & Service Logic", () => {
+  it("includes the base role in legacy user permission resolution", () => {
+    const resolved = resolveUserPermissionsAndType({
+      role: "custom" as never,
+      userTypeId: null,
+    });
+
+    expect(resolved.baseRole).toBe("custom");
+    expect(resolved.permissions).toEqual([]);
+  });
+
+  it("maps oversized payload errors to HTTP 413", () => {
+    expect(
+      new AppError("PAYLOAD_TOO_LARGE", "File exceeds the upload limit.").httpStatus
+    ).toBe(413);
+  });
+
   it("registers unique permission keys across all CampusDesk modules", () => {
     const keys = PERMISSION_CATALOG.map((p) => p.permissionKey);
     expect(new Set(keys).size).toBe(keys.length);

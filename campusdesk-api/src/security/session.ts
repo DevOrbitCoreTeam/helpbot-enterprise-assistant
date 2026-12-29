@@ -117,6 +117,7 @@ export function resolveUserPermissionsAndType(user: {
     userTypeId,
     userTypeCode,
     userTypeName,
+    baseRole,
     isSuperAdmin: false,
     permissions: [],
   };

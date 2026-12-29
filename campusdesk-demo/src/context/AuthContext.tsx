@@ -23,6 +23,7 @@ export interface AuthUser {
   username: string;
   email: string;
   role: ErpUserRole;
+  baseRole?: ErpUserRole;
   userTypeId?: number | null;
   userTypeCode?: string;
   userTypeName?: string;

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@apollo/client";
 import {
@@ -23,6 +23,7 @@ import { resolveProfilePhotoUrl } from "../graphql/client";
 import { useAuth } from "../context/AuthContext";
 import { DashboardSkeleton } from "../components/Skeletons";
 import { getInitials } from "../utils/profileHelpers";
+import { loadSettingsPreferences } from "../services/settingsPreferences";
 import {
   formatShortDate,
   getFeeCardPresentation,
@@ -84,6 +85,21 @@ export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
   const { data, loading, error } = useQuery(DASHBOARD_SUMMARY_QUERY);
   const summary = data?.dashboardSummary;
+  const [departmentDefaultsEnabled, setDepartmentDefaultsEnabled] = useState(() =>
+    user?.role === "hod"
+      ? loadSettingsPreferences(user.id, user.role).departmentDefaultsEnabled
+      : true
+  );
+
+  useEffect(() => {
+    if (user?.role === "hod") {
+      setDepartmentDefaultsEnabled(
+        loadSettingsPreferences(user.id, user.role).departmentDefaultsEnabled
+      );
+    } else {
+      setDepartmentDefaultsEnabled(true);
+    }
+  }, [user?.id, user?.role]);
 
   const studentData = summary?.studentDashboard;
   const metrics = summary?.metrics;
@@ -151,46 +167,48 @@ export const DashboardPage: React.FC = () => {
 
       {!loading && summary && summary.role === "hod" && (
         <>
-          <div className="kpi-grid">
-            <div className="kpi-card">
-              <div className="kpi-label">Total Students</div>
-              <div className="kpi-value">{summary.metrics.totalStudents ?? 0}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Total Professors</div>
-              <div className="kpi-value">{summary.metrics.totalProfessors ?? 0}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Active Courses</div>
-              <div className="kpi-value">{summary.metrics.totalCourses ?? 0}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Pending Approvals</div>
-              <div className="kpi-value crimson">
-                {summary.metrics.pendingProfileApprovals ?? 0}
+          {departmentDefaultsEnabled && (
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-label">Total Students</div>
+                <div className="kpi-value">{summary.metrics.totalStudents ?? 0}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Total Professors</div>
+                <div className="kpi-value">{summary.metrics.totalProfessors ?? 0}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Active Courses</div>
+                <div className="kpi-value">{summary.metrics.totalCourses ?? 0}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Pending Approvals</div>
+                <div className="kpi-value crimson">
+                  {summary.metrics.pendingProfileApprovals ?? 0}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Course Registrations</div>
+                <div className="kpi-value">{summary.metrics.courseRegistrations ?? 0}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Exam Attempts</div>
+                <div className="kpi-value">{summary.metrics.examAttempts ?? 0}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Fees Collected</div>
+                <div className="kpi-value accent">
+                  ${Number(summary.metrics.totalFeesCollected ?? 0).toFixed(2)}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Outstanding Fees</div>
+                <div className="kpi-value crimson">
+                  ${Number(summary.metrics.outstandingFees ?? 0).toFixed(2)}
+                </div>
               </div>
             </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Course Registrations</div>
-              <div className="kpi-value">{summary.metrics.courseRegistrations ?? 0}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Exam Attempts</div>
-              <div className="kpi-value">{summary.metrics.examAttempts ?? 0}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Fees Collected</div>
-              <div className="kpi-value accent">
-                ${Number(summary.metrics.totalFeesCollected ?? 0).toFixed(2)}
-              </div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Outstanding Fees</div>
-              <div className="kpi-value crimson">
-                ${Number(summary.metrics.outstandingFees ?? 0).toFixed(2)}
-              </div>
-            </div>
-          </div>
+          )}
 
           <section className="card">
             <div className="card-header">

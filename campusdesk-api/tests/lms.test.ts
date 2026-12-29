@@ -113,7 +113,7 @@ describe("LMS Academic Hierarchy Scope & RBAC Security", () => {
     const hodDept1 = makeUser({ id: 2, role: "hod", baseRole: "hod", departmentId: 1 });
 
     await expect(lmsService.getDepartmentProfessors(prisma, hodDept1, 2)).rejects.toThrow(
-      /own department/i
+      /another department's records/i
     );
   });
 
@@ -123,7 +123,7 @@ describe("LMS Academic Hierarchy Scope & RBAC Security", () => {
 
     await expect(
       lmsService.getProfessorAcademicOverview(prisma, prof10, { professorId: 11 })
-    ).rejects.toThrow(/own assigned subjects/i);
+    ).rejects.toThrow(/another professor's subjects/i);
   });
 
   it("blocks a student from inspecting another student's academic analysis", async () => {
@@ -132,7 +132,7 @@ describe("LMS Academic Hierarchy Scope & RBAC Security", () => {
 
     await expect(
       lmsService.getStudentAcademicAnalysis(prisma, student5, { studentId: 6 })
-    ).rejects.toThrow(/own academic analysis/i);
+    ).rejects.toThrow(/another student's academic records/i);
   });
 
   it("blocks a professor from accessing or editing another professor's course", async () => {
@@ -165,14 +165,16 @@ describe("LMS Academic Hierarchy Scope & RBAC Security", () => {
 describe("LMS PDF Validation, Page Count & Reading Progress", () => {
   it("validates PDF magic bytes and rejects spoofed non-PDF files", () => {
     const fakeBuffer = Buffer.from("<html><script>alert(1)</script></html>");
-    expect(() => lmsService.validatePdfBuffer("evil.pdf", fakeBuffer, 10)).toThrow(
-      /Invalid PDF/i
-    );
+    expect(() =>
+      lmsService.validatePdfBuffer("evil.pdf", "application/pdf", fakeBuffer, 10)
+    ).toThrow(/Only valid PDF/i);
 
     const validPdf = Buffer.from(
       "%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n2 0 obj << /Type /Page >> endobj\n%%EOF"
     );
-    expect(() => lmsService.validatePdfBuffer("notes.pdf", validPdf, 10)).not.toThrow();
+    expect(() =>
+      lmsService.validatePdfBuffer("notes.pdf", "application/pdf", validPdf, 10)
+    ).not.toThrow();
     expect(lmsService.estimatePdfPageCount(validPdf)).toBe(2);
   });
 
@@ -194,6 +196,13 @@ describe("LMS PDF Validation, Page Count & Reading Progress", () => {
       },
     };
     const prisma = {
+      course: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 10,
+          professorId: 3,
+          departmentId: 1,
+        }),
+      },
       courseMaterial: {
         findUnique: vi.fn().mockResolvedValue({
           id: 77,

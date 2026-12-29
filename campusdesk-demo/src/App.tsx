@@ -26,6 +26,7 @@ import { ExamsPage } from "./pages/ExamsPage";
 import { ExamFormPage } from "./pages/ExamFormPage";
 import { ExamAttemptPage } from "./pages/ExamAttemptPage";
 import { ExamEvaluatePage } from "./pages/ExamEvaluatePage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { isSuperAdminSubject, userHasPermission } from "./utils/permissions";
 
 const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -89,6 +90,7 @@ export const AppRoutes: React.FC = () => (
         </RequireAuth>
       }
     >
+      <Route path="/settings/:section" element={<SettingsPage />} />
       <Route
         path="/dashboard"
         element={

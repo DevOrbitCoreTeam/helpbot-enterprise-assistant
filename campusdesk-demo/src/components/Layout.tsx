@@ -203,6 +203,13 @@ function renderNavIcon(moduleId: string): React.ReactNode {
   );
 }
 
+import {
+  DEFAULT_SETTINGS_PREFERENCES,
+  loadSettingsPreferences,
+  saveSettingsPreferences,
+  type SettingsPreferences,
+} from "../services/settingsPreferences";
+
 export const Layout: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -210,6 +217,9 @@ export const Layout: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(user?.id));
+  const [settingsPreferences, setSettingsPreferences] = useState<SettingsPreferences>(() =>
+    user ? loadSettingsPreferences(user.id, user.role) : DEFAULT_SETTINGS_PREFERENCES
+  );
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
 
   const canViewNotifications = user
@@ -225,6 +235,12 @@ export const Layout: React.FC = () => {
   useEffect(() => {
     setReadIds(loadReadNotificationIds(user?.id));
   }, [user?.id]);
+
+  useEffect(() => {
+    if (user) {
+      setSettingsPreferences(loadSettingsPreferences(user.id, user.role));
+    }
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     setShowNotifications(false);
@@ -253,6 +269,12 @@ export const Layout: React.FC = () => {
   }, []);
 
   const pageTitle = useMemo(() => resolvePageTitle(location.pathname), [location.pathname]);
+
+  const handlePreferencesChange = (preferences: SettingsPreferences) => {
+    if (!user) return;
+    saveSettingsPreferences(user.id, user.role, preferences);
+    setSettingsPreferences(preferences);
+  };
 
   if (!user) return null;
 
@@ -305,7 +327,7 @@ export const Layout: React.FC = () => {
   };
 
   return (
-    <div className="portal-shell">
+    <div className={`portal-shell ${settingsPreferences.layoutDensity === "compact" ? "layout-compact" : ""}`}>
       {mobileNavOpen && (
         <div
           className="sidebar-backdrop"
@@ -448,6 +470,14 @@ export const Layout: React.FC = () => {
               </div>
             )}
 
+            <NavLink className="header-icon-btn settings-gear-btn" to="/settings/general" aria-label="Settings" title="Settings">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.6 2.77-.08-.03a1.7 1.7 0 0 0-1.8.25l-.07.05h-3.2l-.02-.08a1.7 1.7 0 0 0-1.27-1.27l-.08-.02-1.6-2.77.06-.06A1.7 1.7 0 0 0 10.5 14l-.03-.08v-3.2l.08-.02a1.7 1.7 0 0 0 1.27-1.27l.02-.08h3.2l.07.05a1.7 1.7 0 0 0 1.8.25l.08-.03 1.6 2.77-.06.06A1.7 1.7 0 0 0 19.4 15Z" />
+                <path d="M8.6 9a1.7 1.7 0 0 0-.34-1.88L8.2 7.06l1.6-2.77.08.03a1.7 1.7 0 0 0 1.8-.25l.07-.05h3.2l.02.08a1.7 1.7 0 0 0 1.27 1.27l.08.02 1.6 2.77-.06.06A1.7 1.7 0 0 0 17.5 10l.03.08v3.2l-.08.02a1.7 1.7 0 0 0-1.27 1.27l-.02.08h-3.2l-.07-.05a1.7 1.7 0 0 0-1.8-.25l-.08.03-1.6-2.77.06-.06A1.7 1.7 0 0 0 8.6 9Z" />
+              </svg>
+            </NavLink>
+
             {/* Direct Log Out Button */}
             <button
               type="button"
@@ -466,7 +496,7 @@ export const Layout: React.FC = () => {
         </header>
 
         <main className="portal-content">
-          <Outlet />
+          <Outlet context={{ preferences: settingsPreferences, onPreferencesChange: handlePreferencesChange }} />
         </main>
       </div>
     </div>

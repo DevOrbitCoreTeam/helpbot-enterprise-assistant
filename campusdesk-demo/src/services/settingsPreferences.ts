@@ -1,4 +1,5 @@
-export type CampusDeskRole = "hod" | "professor" | "student";
+import type { ErpUserRole } from "../utils/permissions";
+
 export type LayoutDensity = "comfortable" | "compact";
 
 export interface SettingsPreferences {
@@ -13,13 +14,13 @@ export const DEFAULT_SETTINGS_PREFERENCES: SettingsPreferences = {
 
 const SETTINGS_STORAGE_KEY = "campusdesk_settings_preferences_v1";
 
-function storageKey(userId: number | string, role: CampusDeskRole): string {
+function storageKey(userId: number | string, role: ErpUserRole): string {
   return `${SETTINGS_STORAGE_KEY}_${userId}_${role}`;
 }
 
 export function loadSettingsPreferences(
   userId: number | string | null | undefined,
-  role: CampusDeskRole
+  role: ErpUserRole
 ): SettingsPreferences {
   if (userId === null || userId === undefined || userId === "") {
     return { ...DEFAULT_SETTINGS_PREFERENCES };
@@ -50,7 +51,7 @@ export function loadSettingsPreferences(
 
 export function saveSettingsPreferences(
   userId: number | string | null | undefined,
-  role: CampusDeskRole,
+  role: ErpUserRole,
   preferences: SettingsPreferences
 ): void {
   if (userId === null || userId === undefined || userId === "") return;

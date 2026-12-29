@@ -90,6 +90,7 @@ export const AppRoutes: React.FC = () => (
         </RequireAuth>
       }
     >
+      <Route path="/settings/:section" element={<SettingsPage />} />
       <Route
         path="/dashboard"
         element={

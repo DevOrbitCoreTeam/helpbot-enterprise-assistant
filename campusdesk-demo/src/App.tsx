@@ -24,6 +24,7 @@ import { ExamsPage } from "./pages/ExamsPage";
 import { ExamFormPage } from "./pages/ExamFormPage";
 import { ExamAttemptPage } from "./pages/ExamAttemptPage";
 import { ExamEvaluatePage } from "./pages/ExamEvaluatePage";
+import { SettingsPage } from "./pages/SettingsPage";
 
 const RequireAuth: React.FC<{
   roles?: Array<"hod" | "professor" | "student">;
@@ -70,6 +71,7 @@ const AppRoutes: React.FC = () => (
         </RequireAuth>
       }
     >
+      <Route path="/settings/:section" element={<SettingsPage />} />
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route

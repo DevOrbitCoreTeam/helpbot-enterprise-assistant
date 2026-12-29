@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AppError } from "../security/errors.js";
 import type { AuthenticatedUser } from "../security/session.js";
 import { recordAuditLog } from "./auditService.js";
+import { getEffectiveHierarchyScope } from "./lmsService.js";
 
 const courseCreateSchema = z.object({
   code: z.string().trim().min(2).max(32),
@@ -29,17 +30,51 @@ const courseUpdateSchema = z.object({
 
 const activityCreateSchema = z.object({
   title: z.string().trim().min(3).max(160),
-  instructions: z.string().trim().max(2000).optional().default(""),
-  questions: z.array(z.string().trim().min(1)).min(1),
+  instructions: z.string().trim().max(4000).optional().default(""),
+  contentMarkdown: z.string().trim().max(50000).optional().default(""),
+  questions: z.array(z.string().trim().min(1)).optional().default([]),
   maxMarks: z.number().positive().optional().default(10),
   deadline: z.string().trim().max(60).optional().default(""),
   isPublished: z.boolean().optional().default(true),
 });
 
+const activityUpdateSchema = z.object({
+  title: z.string().trim().min(3).max(160).optional(),
+  instructions: z.string().trim().max(4000).optional(),
+  contentMarkdown: z.string().trim().max(50000).optional(),
+  questions: z.array(z.string().trim().min(1)).optional(),
+  maxMarks: z.number().positive().optional(),
+  deadline: z.string().trim().max(60).optional(),
+  isPublished: z.boolean().optional(),
+});
+
 const submissionGradeSchema = z.object({
   marksAwarded: z.number().min(0),
-  feedback: z.string().trim().max(1000).optional().default(""),
+  feedback: z.string().trim().max(2000).optional().default(""),
+  status: z.enum(["UnderReview", "Graded"]).optional().default("Graded"),
 });
+
+function assertCourseWriteScope(
+  actor: AuthenticatedUser,
+  course: { professorId: number; departmentId: number | null },
+  actionLabel: string
+): void {
+  const scope = getEffectiveHierarchyScope(actor);
+  if (scope === "super_admin") return;
+  if (scope === "hod") {
+    if (!actor.departmentId || course.departmentId !== actor.departmentId) {
+      throw new AppError("FORBIDDEN", `Cannot ${actionLabel} outside your department.`);
+    }
+    return;
+  }
+  if (scope === "professor") {
+    if (course.professorId !== actor.id) {
+      throw new AppError("FORBIDDEN", `Cannot ${actionLabel} for another professor's course.`);
+    }
+    return;
+  }
+  throw new AppError("FORBIDDEN", `Insufficient academic hierarchy scope to ${actionLabel}.`);
+}
 
 async function recalculateStudentProgress(
   tx: Prisma.TransactionClient,
@@ -72,7 +107,9 @@ async function recalculateStudentProgress(
 }
 
 export async function listCourses(prisma: PrismaClient, user: AuthenticatedUser) {
-  if (user.role === "student") {
+  const scope = getEffectiveHierarchyScope(user);
+
+  if (scope === "student") {
     const rows = await prisma.course.findMany({
       where: {
         OR: [{ status: "Published" }, { registrations: { some: { studentId: user.id } } }],
@@ -117,8 +154,18 @@ export async function listCourses(prisma: PrismaClient, user: AuthenticatedUser)
     });
   }
 
+  let whereClause: Prisma.CourseWhereInput | undefined;
+  if (scope === "professor") {
+    whereClause = { professorId: user.id };
+  } else if (scope === "hod") {
+    if (!user.departmentId) {
+      return [];
+    }
+    whereClause = { departmentId: user.departmentId };
+  }
+
   const rows = await prisma.course.findMany({
-    where: user.role === "professor" ? { professorId: user.id } : undefined,
+    where: whereClause,
     include: {
       professor: { select: { fullName: true } },
       department: { select: { name: true } },
@@ -155,6 +202,7 @@ export async function getCourseDetail(
   user: AuthenticatedUser,
   courseId: number
 ) {
+  const scope = getEffectiveHierarchyScope(user);
   const course = await prisma.course.findUnique({
     where: { id: courseId },
     include: {
@@ -165,11 +213,14 @@ export async function getCourseDetail(
   if (!course) {
     throw new AppError("NOT_FOUND", "Course not found.");
   }
-  if (user.role === "professor" && course.professorId !== user.id) {
-    throw new AppError("FORBIDDEN", "You can only manage your assigned courses.");
+  if (scope === "professor" && course.professorId !== user.id) {
+    throw new AppError("FORBIDDEN", "You can only access your assigned courses.");
+  }
+  if (scope === "hod" && (!user.departmentId || course.departmentId !== user.departmentId)) {
+    throw new AppError("FORBIDDEN", "You can only access courses in your department.");
   }
 
-  if (user.role === "student") {
+  if (scope === "student") {
     const [reg, activities] = await Promise.all([
       prisma.courseRegistration.findUnique({
         where: { courseId_studentId: { courseId, studentId: user.id } },
@@ -182,6 +233,10 @@ export async function getCourseDetail(
         orderBy: { createdAt: "desc" },
       }),
     ]);
+
+    if (!reg && course.status !== "Published") {
+      throw new AppError("FORBIDDEN", "This course is not available to you.");
+    }
 
     return {
       id: course.id,
@@ -207,6 +262,9 @@ export async function getCourseDetail(
           courseId: a.courseId,
           title: a.title,
           instructions: a.instructions,
+          contentMarkdown: a.contentMarkdown,
+          attachmentFileName: a.attachmentFileName ?? null,
+          attachmentSizeBytes: a.attachmentSizeBytes ?? null,
           questions: Array.isArray(a.questionsJson) ? (a.questionsJson as string[]) : [],
           maxMarks: Number(a.maxMarks),
           deadline: a.deadline,
@@ -220,6 +278,10 @@ export async function getCourseDetail(
                 studentName: user.fullName,
                 studentCode: null,
                 answers: Array.isArray(sub.answersJson) ? (sub.answersJson as string[]) : [],
+                writtenResponse: sub.writtenResponse,
+                submissionFileName: sub.submissionFileName ?? null,
+                submissionSizeBytes: sub.submissionSizeBytes ?? null,
+                isLate: sub.isLate,
                 status: sub.status,
                 marksAwarded: sub.marksAwarded !== null ? Number(sub.marksAwarded) : null,
                 feedback: sub.feedback,
@@ -297,6 +359,9 @@ export async function getCourseDetail(
       courseId: a.courseId,
       title: a.title,
       instructions: a.instructions,
+      contentMarkdown: a.contentMarkdown,
+      attachmentFileName: a.attachmentFileName ?? null,
+      attachmentSizeBytes: a.attachmentSizeBytes ?? null,
       questions: Array.isArray(a.questionsJson) ? (a.questionsJson as string[]) : [],
       maxMarks: Number(a.maxMarks),
       deadline: a.deadline,
@@ -310,6 +375,10 @@ export async function getCourseDetail(
         studentName: s.student.fullName,
         studentCode: s.student.studentProfile?.studentCode ?? null,
         answers: Array.isArray(s.answersJson) ? (s.answersJson as string[]) : [],
+        writtenResponse: s.writtenResponse,
+        submissionFileName: s.submissionFileName ?? null,
+        submissionSizeBytes: s.submissionSizeBytes ?? null,
+        isLate: s.isLate,
         status: s.status,
         marksAwarded: s.marksAwarded !== null ? Number(s.marksAwarded) : null,
         feedback: s.feedback,
@@ -330,9 +399,22 @@ export async function createCourse(
     throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid course input.");
   }
   const input = parsed.data;
+  const scope = getEffectiveHierarchyScope(actor);
+
+  if (scope === "student") {
+    throw new AppError("FORBIDDEN", "Students cannot create courses.");
+  }
+
   const professorId =
-    actor.role === "professor" ? actor.id : (input.professorId ?? actor.id);
-  const departmentId = input.departmentId ?? actor.departmentId ?? null;
+    scope === "professor" ? actor.id : (input.professorId ?? actor.id);
+  const departmentId =
+    scope === "hod"
+      ? (actor.departmentId ?? null)
+      : (input.departmentId ?? actor.departmentId ?? null);
+
+  if (scope === "hod" && input.departmentId && actor.departmentId && input.departmentId !== actor.departmentId) {
+    throw new AppError("FORBIDDEN", "HODs can only create courses in their own department.");
+  }
 
   try {
     const created = await prisma.course.create({
@@ -394,8 +476,11 @@ export async function updateCourse(
   if (!existing) {
     throw new AppError("NOT_FOUND", "Course not found.");
   }
-  if (actor.role === "professor" && existing.professorId !== actor.id) {
-    throw new AppError("FORBIDDEN", "Cannot edit another professor's course.");
+  assertCourseWriteScope(actor, existing, "edit this course");
+
+  const scope = getEffectiveHierarchyScope(actor);
+  if (scope === "hod" && input.departmentId !== undefined && input.departmentId !== actor.departmentId) {
+    throw new AppError("FORBIDDEN", "HODs cannot transfer a course to another department.");
   }
 
   const updated = await prisma.course.update({
@@ -403,8 +488,10 @@ export async function updateCourse(
     data: {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
-      ...(input.departmentId !== undefined ? { departmentId: input.departmentId } : {}),
-      ...(actor.role === "hod" && input.professorId !== undefined
+      ...(scope === "super_admin" && input.departmentId !== undefined
+        ? { departmentId: input.departmentId }
+        : {}),
+      ...((scope === "hod" || scope === "super_admin") && input.professorId !== undefined
         ? { professorId: input.professorId }
         : {}),
       ...(input.academicYear !== undefined ? { academicYear: input.academicYear } : {}),
@@ -442,9 +529,7 @@ export async function deleteCourse(
   if (!existing) {
     throw new AppError("NOT_FOUND", "Course not found.");
   }
-  if (actor.role === "professor" && existing.professorId !== actor.id) {
-    throw new AppError("FORBIDDEN", "Cannot delete another professor's course.");
-  }
+  assertCourseWriteScope(actor, existing, "delete this course");
 
   try {
     await prisma.course.delete({ where: { id: courseId } });
@@ -504,22 +589,28 @@ export async function createActivity(
 ) {
   const parsed = activityCreateSchema.safeParse(rawInput);
   if (!parsed.success) {
-    throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid activity input.");
+    throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid assignment input.");
   }
   const input = parsed.data;
+  if (!input.contentMarkdown && !input.instructions && input.questions.length === 0) {
+    throw new AppError(
+      "BAD_USER_INPUT",
+      "Provide Markdown instructions, plain instructions, or at least one prompt question."
+    );
+  }
+
   const course = await prisma.course.findUnique({ where: { id: courseId } });
   if (!course) {
     throw new AppError("NOT_FOUND", "Course not found.");
   }
-  if (actor.role === "professor" && course.professorId !== actor.id) {
-    throw new AppError("FORBIDDEN", "Cannot add activity to another professor's course.");
-  }
+  assertCourseWriteScope(actor, course, "add an assignment");
 
   const created = await prisma.courseActivity.create({
     data: {
       courseId,
       title: input.title,
       instructions: input.instructions,
+      contentMarkdown: input.contentMarkdown,
       questionsJson: input.questions,
       maxMarks: new Prisma.Decimal(input.maxMarks.toFixed(2)),
       deadline: input.deadline,
@@ -528,16 +619,81 @@ export async function createActivity(
     },
   });
 
+  await recordAuditLog(prisma, {
+    actorUserId: actor.id,
+    action: "COURSE_ASSIGNMENT_CREATED",
+    entity: "course_activity",
+    entityId: created.id,
+    metadata: { courseId, title: created.title, isPublished: created.isPublished },
+  });
+
   return {
     id: created.id,
     courseId: created.courseId,
     title: created.title,
     instructions: created.instructions,
+    contentMarkdown: created.contentMarkdown,
+    attachmentFileName: created.attachmentFileName ?? null,
+    attachmentSizeBytes: created.attachmentSizeBytes ?? null,
     questions: input.questions,
     maxMarks: Number(created.maxMarks),
     deadline: created.deadline,
     isPublished: created.isPublished,
     createdAt: created.createdAt.toISOString(),
+    mySubmission: null,
+    submissions: [],
+  };
+}
+
+export async function updateActivity(
+  prisma: PrismaClient,
+  actor: AuthenticatedUser,
+  activityId: number,
+  rawInput: unknown
+) {
+  const parsed = activityUpdateSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid assignment update.");
+  }
+  const input = parsed.data;
+
+  const existing = await prisma.courseActivity.findUnique({
+    where: { id: activityId },
+    include: { course: true },
+  });
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Assignment not found.");
+  }
+  assertCourseWriteScope(actor, existing.course, "edit this assignment");
+
+  const updated = await prisma.courseActivity.update({
+    where: { id: activityId },
+    data: {
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
+      ...(input.contentMarkdown !== undefined ? { contentMarkdown: input.contentMarkdown } : {}),
+      ...(input.questions !== undefined ? { questionsJson: input.questions } : {}),
+      ...(input.maxMarks !== undefined
+        ? { maxMarks: new Prisma.Decimal(input.maxMarks.toFixed(2)) }
+        : {}),
+      ...(input.deadline !== undefined ? { deadline: input.deadline } : {}),
+      ...(input.isPublished !== undefined ? { isPublished: input.isPublished } : {}),
+    },
+  });
+
+  return {
+    id: updated.id,
+    courseId: updated.courseId,
+    title: updated.title,
+    instructions: updated.instructions,
+    contentMarkdown: updated.contentMarkdown,
+    attachmentFileName: updated.attachmentFileName ?? null,
+    attachmentSizeBytes: updated.attachmentSizeBytes ?? null,
+    questions: Array.isArray(updated.questionsJson) ? (updated.questionsJson as string[]) : [],
+    maxMarks: Number(updated.maxMarks),
+    deadline: updated.deadline,
+    isPublished: updated.isPublished,
+    createdAt: updated.createdAt.toISOString(),
     mySubmission: null,
     submissions: [],
   };
@@ -567,18 +723,30 @@ export async function submitActivity(
       throw new AppError("FORBIDDEN", "Register for the course before submitting activities.");
     }
 
+    const now = new Date();
+    let isLate = false;
+    if (act.deadline) {
+      const parsedDeadline = new Date(act.deadline);
+      if (!Number.isNaN(parsedDeadline.getTime()) && now > parsedDeadline) {
+        isLate = true;
+      }
+    }
+    const submissionStatus = isLate ? "LateSubmission" : "Submitted";
+
     const sub = await tx.activitySubmission.upsert({
       where: { activityId_studentId: { activityId, studentId: student.id } },
       create: {
         activityId,
         studentId: student.id,
         answersJson: answers,
-        status: "Submitted",
+        status: submissionStatus,
+        isLate,
       },
       update: {
         answersJson: answers,
-        status: "Submitted",
-        submittedAt: new Date(),
+        status: submissionStatus,
+        isLate,
+        submittedAt: now,
       },
     });
 
@@ -591,6 +759,10 @@ export async function submitActivity(
       studentName: student.fullName,
       studentCode: null,
       answers,
+      writtenResponse: sub.writtenResponse,
+      submissionFileName: sub.submissionFileName ?? null,
+      submissionSizeBytes: sub.submissionSizeBytes ?? null,
+      isLate: sub.isLate,
       status: sub.status,
       marksAwarded: sub.marksAwarded !== null ? Number(sub.marksAwarded) : null,
       feedback: sub.feedback,
@@ -623,9 +795,8 @@ export async function gradeSubmission(
   if (!sub) {
     throw new AppError("NOT_FOUND", "Submission not found.");
   }
-  if (actor.role === "professor" && sub.activity.course.professorId !== actor.id) {
-    throw new AppError("FORBIDDEN", "Cannot grade submissions outside your courses.");
-  }
+  assertCourseWriteScope(actor, sub.activity.course, "grade submissions");
+
   if (input.marksAwarded > Number(sub.activity.maxMarks)) {
     throw new AppError(
       "BAD_USER_INPUT",
@@ -638,10 +809,18 @@ export async function gradeSubmission(
     data: {
       marksAwarded: new Prisma.Decimal(input.marksAwarded.toFixed(2)),
       feedback: input.feedback,
-      status: "Graded",
+      status: input.status,
       gradedAt: new Date(),
       gradedBy: actor.id,
     },
+  });
+
+  await recordAuditLog(prisma, {
+    actorUserId: actor.id,
+    action: "ASSIGNMENT_SUBMISSION_GRADED",
+    entity: "activity_submission",
+    entityId: updated.id,
+    metadata: { marksAwarded: Number(updated.marksAwarded), status: updated.status },
   });
 
   return {
@@ -651,6 +830,10 @@ export async function gradeSubmission(
     studentName: sub.student.fullName,
     studentCode: sub.student.studentProfile?.studentCode ?? null,
     answers: Array.isArray(updated.answersJson) ? (updated.answersJson as string[]) : [],
+    writtenResponse: updated.writtenResponse,
+    submissionFileName: updated.submissionFileName ?? null,
+    submissionSizeBytes: updated.submissionSizeBytes ?? null,
+    isLate: updated.isLate,
     status: updated.status,
     marksAwarded: updated.marksAwarded !== null ? Number(updated.marksAwarded) : null,
     feedback: updated.feedback,

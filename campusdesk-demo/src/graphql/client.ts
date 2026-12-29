@@ -78,6 +78,7 @@ export const apolloClient = new ApolloClient({
     typePolicies: {
       Query: {
         fields: {
+          departments: { merge: false },
           users: { merge: false },
           courses: { merge: false },
           libraryBooks: { merge: false },
@@ -166,4 +167,183 @@ export async function removeProfilePhoto(): Promise<void> {
     const payload = await res.json().catch(() => ({ error: "Failed to remove profile photo." }));
     throw new Error(payload.error || "Failed to remove profile photo.");
   }
+}
+
+
+/* ==========================================================================
+   LMS Protected File Upload & Fetch Helpers
+   ========================================================================== */
+
+export async function uploadCourseMaterialFile(
+  courseId: number,
+  formData: FormData
+): Promise<{
+  id: number;
+  title: string;
+  kind: "pdf" | "image";
+  totalPages: number;
+}> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/courses/${courseId}/materials`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    }
+  );
+  const payload = await res.json().catch(() => ({ error: "Material upload failed." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to upload study material.");
+  }
+  return payload;
+}
+
+export async function fetchCourseMaterialArrayBuffer(materialId: number): Promise<ArrayBuffer> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/courses/materials/${materialId}/file`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Could not load study material." }));
+    throw new Error(payload.error || "Could not load study material.");
+  }
+  return res.arrayBuffer();
+}
+
+export async function fetchCourseMaterialBlobUrl(
+  materialId: number,
+  download = false
+): Promise<string> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/courses/materials/${materialId}/file${download ? "?download=1" : ""}`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Could not load study material." }));
+    throw new Error(payload.error || "Could not load study material.");
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function uploadAssignmentHandoutFile(
+  activityId: number,
+  file: File
+): Promise<{ id: number; attachmentFileName: string; attachmentSizeBytes: number }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/assignments/${activityId}/handout`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    }
+  );
+  const payload = await res.json().catch(() => ({ error: "Failed to upload handout PDF." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to upload assignment handout PDF.");
+  }
+  return payload;
+}
+
+export async function removeAssignmentHandoutFile(activityId: number): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/assignments/${activityId}/handout`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Failed to remove handout PDF." }));
+    throw new Error(payload.error || "Failed to remove assignment handout PDF.");
+  }
+}
+
+export async function fetchAssignmentHandoutBlobUrl(
+  activityId: number,
+  download = false
+): Promise<string> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/assignments/${activityId}/handout${download ? "?download=1" : ""}`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    throw new Error("Could not load assignment handout PDF.");
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function submitAssignmentPdfForm(
+  activityId: number,
+  params: { writtenResponse?: string; answers?: string[]; file?: File | null }
+): Promise<{ id: number; status: string; submissionFileName?: string | null; isLate: boolean }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  if (params.writtenResponse) {
+    formData.append("writtenResponse", params.writtenResponse);
+  }
+  if (params.answers && params.answers.length > 0) {
+    formData.append("answers", JSON.stringify(params.answers));
+  }
+  if (params.file) {
+    formData.append("file", params.file);
+  }
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/assignments/${activityId}/submit`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    }
+  );
+  const payload = await res.json().catch(() => ({ error: "Assignment submission failed." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to submit assignment.");
+  }
+  return payload;
+}
+
+export async function fetchSubmissionPdfBlobUrl(
+  submissionId: number,
+  download = false
+): Promise<string> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/submissions/${submissionId}/file${download ? "?download=1" : ""}`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    throw new Error("Could not load student submission PDF.");
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }

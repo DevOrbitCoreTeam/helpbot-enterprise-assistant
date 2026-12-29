@@ -12,12 +12,12 @@ import { resolveUserFromRequest } from "../security/session.js";
  * 2. Validates the ERP session (HttpOnly cookie or Bearer token) for every protected HelpBot route.
  * 3. Injects trusted `X-HelpBot-Tenant-Id`, `X-HelpBot-User-Id`, and `X-HelpBot-User-Role`
  *    derived exclusively from the verified ERP user record.
- * 4. Restricts admin/codebase endpoints (`/api/codebase/*`) and knowledge mutations to HOD.
+ * 4. Restricts admin/codebase endpoints (`/api/codebase/*`) and knowledge mutations to Super Admin / HOD.
  * 5. Rewrites `/api/widget-config` so browsers receive the public bridge URL instead of private ports.
  */
 
 function mapErpRoleToHelpBotRole(role: UserRole): string {
-  if (role === "hod") return "admin";
+  if (role === "super_admin" || role === "hod") return "admin";
   if (role === "professor") return "advisor";
   return "student";
 }
@@ -57,8 +57,15 @@ export function createHelpBotBridgeRouter(
           res.status(401).json({ error: "Authentication required to access HelpBot." });
           return;
         }
-        if (requiresAdminRole(subPath, req.method) && user.role !== "hod") {
-          res.status(403).json({ error: "Only HOD administrators can perform this HelpBot action." });
+        if (
+          requiresAdminRole(subPath, req.method) &&
+          user.role !== "hod" &&
+          user.role !== "super_admin" &&
+          !user.isSuperAdmin
+        ) {
+          res.status(403).json({
+            error: "Only Super Admin or HOD administrators can perform this HelpBot action.",
+          });
           return;
         }
 

@@ -5,6 +5,8 @@ import { apolloClient } from "./graphql/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { Layout } from "./components/Layout";
 import { AppShellSkeleton, LoginSkeleton } from "./components/Skeletons";
+import { AccessControlPage } from "./pages/AccessControlPage";
+import { AccessDeniedPage } from "./pages/AccessDeniedPage";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -25,11 +27,9 @@ import { ExamFormPage } from "./pages/ExamFormPage";
 import { ExamAttemptPage } from "./pages/ExamAttemptPage";
 import { ExamEvaluatePage } from "./pages/ExamEvaluatePage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { isSuperAdminSubject, userHasPermission } from "./utils/permissions";
 
-const RequireAuth: React.FC<{
-  roles?: Array<"hod" | "professor" | "student">;
-  children: React.ReactNode;
-}> = ({ roles, children }) => {
+const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
     return <AppShellSkeleton />;
@@ -37,8 +37,27 @@ const RequireAuth: React.FC<{
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  if (roles && !roles.includes(user.role)) {
-    return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
+};
+
+export const RequirePermission: React.FC<{
+  permission: string;
+  superAdminOnly?: boolean;
+  children: React.ReactNode;
+}> = ({ permission, superAdminOnly = false, children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <AppShellSkeleton />;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  const isSuperAdmin = isSuperAdminSubject(user);
+  if (superAdminOnly && !isSuperAdmin) {
+    return <AccessDeniedPage requiredPermission={permission} />;
+  }
+  if (!isSuperAdmin && !userHasPermission(user, permission)) {
+    return <AccessDeniedPage requiredPermission={permission} />;
   }
   return <>{children}</>;
 };
@@ -54,7 +73,7 @@ const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
-const AppRoutes: React.FC = () => (
+export const AppRoutes: React.FC = () => (
   <Routes>
     <Route
       path="/login"
@@ -71,152 +90,202 @@ const AppRoutes: React.FC = () => (
         </RequireAuth>
       }
     >
-      <Route path="/settings/:section" element={<SettingsPage />} />
-      <Route path="/dashboard" element={<DashboardPage />} />
-      <Route path="/profile" element={<ProfilePage />} />
+      <Route
+        path="/dashboard"
+        element={
+          <RequirePermission permission="dashboard.view">
+            <DashboardPage />
+          </RequirePermission>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <RequirePermission permission="profile.view">
+            <ProfilePage />
+          </RequirePermission>
+        }
+      />
       <Route
         path="/profile/edit"
         element={
-          <RequireAuth roles={["professor", "student"]}>
+          <RequirePermission permission="profile.edit">
             <ProfileEditPage />
-          </RequireAuth>
+          </RequirePermission>
+        }
+      />
+
+      <Route
+        path="/access-control"
+        element={
+          <RequirePermission permission="access_control.manage" superAdminOnly>
+            <AccessControlPage />
+          </RequirePermission>
         }
       />
 
       <Route
         path="/users"
         element={
-          <RequireAuth roles={["hod"]}>
+          <RequirePermission permission="users.view">
             <UsersPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/users/new"
         element={
-          <RequireAuth roles={["hod"]}>
+          <RequirePermission permission="users.create">
             <UserFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/users/:id/edit"
         element={
-          <RequireAuth roles={["hod"]}>
+          <RequirePermission permission="users.edit">
             <UserFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/approvals"
         element={
-          <RequireAuth roles={["hod"]}>
+          <RequirePermission permission="approvals.view">
             <ProfileApprovalsPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
 
-      <Route path="/courses" element={<CoursesPage />} />
+      <Route
+        path="/courses"
+        element={
+          <RequirePermission permission="courses.view">
+            <CoursesPage />
+          </RequirePermission>
+        }
+      />
       <Route
         path="/courses/new"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="courses.create">
             <CourseFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/courses/:id/edit"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="courses.edit">
             <CourseFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
-      <Route path="/courses/:id" element={<CourseDetailPage />} />
+      <Route
+        path="/courses/:id"
+        element={
+          <RequirePermission permission="courses.view">
+            <CourseDetailPage />
+          </RequirePermission>
+        }
+      />
 
-      <Route path="/library" element={<LibraryPage />} />
+      <Route
+        path="/library"
+        element={
+          <RequirePermission permission="library.view">
+            <LibraryPage />
+          </RequirePermission>
+        }
+      />
       <Route
         path="/library/upload"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="library.upload">
             <LibraryFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/library/:id/edit"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="library.edit">
             <LibraryFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
 
       <Route
         path="/fees"
         element={
-          <RequireAuth roles={["hod", "professor", "student"]}>
+          <RequirePermission permission="fees.view">
             <FeesPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/fees/new"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="fees.create">
             <FeeFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/fees/:id/edit"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="fees.edit">
             <FeeFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/fees/:id/pay"
         element={
-          <RequireAuth roles={["student"]}>
+          <RequirePermission permission="fees.process_payment">
             <DemoPaymentPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
 
-      <Route path="/exams" element={<ExamsPage />} />
+      <Route
+        path="/exams"
+        element={
+          <RequirePermission permission="exams.view">
+            <ExamsPage />
+          </RequirePermission>
+        }
+      />
       <Route
         path="/exams/new"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="exams.create">
             <ExamFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/exams/:id/edit"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="exams.edit">
             <ExamFormPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/exams/:id/attempt"
         element={
-          <RequireAuth roles={["student"]}>
+          <RequirePermission permission="exams.attempt">
             <ExamAttemptPage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
       <Route
         path="/exams/:id/evaluate"
         element={
-          <RequireAuth roles={["hod", "professor"]}>
+          <RequirePermission permission="exams.evaluate">
             <ExamEvaluatePage />
-          </RequireAuth>
+          </RequirePermission>
         }
       />
     </Route>

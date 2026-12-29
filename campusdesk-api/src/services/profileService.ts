@@ -5,6 +5,7 @@ import type { PrismaClient, ProfileApprovalAction, ProfileStatus, ProfileType } 
 import type { AppConfig } from "../config/env.js";
 import { z } from "zod";
 import { AppError } from "../security/errors.js";
+import { hasPermission } from "../security/permissions.js";
 import type { AuthenticatedUser } from "../security/session.js";
 import { recordAuditLog } from "./auditService.js";
 
@@ -82,7 +83,7 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
       reviewedAt: sp.reviewedAt?.toISOString() ?? null,
       updatedAt: sp.updatedAt.toISOString(),
       assignedCourses: [],
-      history: history.map((h) => ({
+      history: hasPermission(user, "profile.history") ? history.map((h) => ({
         id: h.id,
         profileType: h.profileType,
         profileId: h.profileId,
@@ -91,7 +92,7 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
         actorName: h.actor?.fullName ?? null,
         reason: h.reason,
         createdAt: h.createdAt.toISOString(),
-      })),
+      })) : [],
     };
   }
 
@@ -153,7 +154,7 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
       reviewedAt: pp.reviewedAt?.toISOString() ?? null,
       updatedAt: pp.updatedAt.toISOString(),
       assignedCourses,
-      history: history.map((h) => ({
+      history: hasPermission(user, "profile.history") ? history.map((h) => ({
         id: h.id,
         profileType: h.profileType,
         profileId: h.profileId,
@@ -162,7 +163,7 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
         actorName: h.actor?.fullName ?? null,
         reason: h.reason,
         createdAt: h.createdAt.toISOString(),
-      })),
+      })) : [],
     };
   }
 
@@ -173,12 +174,12 @@ export async function getMyProfile(prisma: PrismaClient, user: AuthenticatedUser
 
   return {
     id: 0,
-    profileType: "hod",
+    profileType: user.role,
     userId: user.id,
     username: user.username,
     email: user.email,
     fullName: user.fullName,
-    role: "hod",
+    role: user.role,
     departmentId: user.departmentId,
     departmentName: user.departmentName,
     studentCode: null,

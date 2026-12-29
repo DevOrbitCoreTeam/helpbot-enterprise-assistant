@@ -1,22 +1,52 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
+import {
+  CreateDepartmentModal,
+  type CreatedDepartment,
+} from "../components/CreateDepartmentModal";
+import {
+  CreateUserTypeModal,
+  type CreatedUserType,
+} from "../components/CreateUserTypeModal";
+import { useAuth } from "../context/AuthContext";
 import {
   CREATE_USER_MUTATION,
   DEPARTMENTS_QUERY,
   RESET_USER_PASSWORD_MUTATION,
   UPDATE_USER_MUTATION,
   USER_QUERY,
+  USER_TYPES_QUERY,
   USERS_QUERY,
 } from "../graphql/operations";
+
+const CREATE_NEW_TYPE_SENTINEL = "__create_new_user_type__";
+const CREATE_NEW_DEPARTMENT_SENTINEL = "__create_new_department__";
+
+interface UserTypeOption {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  baseRole: string;
+  isSystem: boolean;
+  isSuperAdmin: boolean;
+}
 
 export const UserFormPage: React.FC = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { hasPermission, isSuperAdmin } = useAuth();
   const userId = id ? Number(id) : null;
   const isEdit = Boolean(userId);
 
-  const { data: deptData } = useQuery(DEPARTMENTS_QUERY);
+  const canManageTypes = isSuperAdmin && hasPermission("users.manage_types");
+  const canResetPassword = hasPermission("users.reset_password");
+
+  const { data: deptData, refetch: refetchDepartments } = useQuery(DEPARTMENTS_QUERY);
+  const { data: typesData, refetch: refetchUserTypes } = useQuery<{
+    userTypes: UserTypeOption[];
+  }>(USER_TYPES_QUERY);
   const { data: userData } = useQuery(USER_QUERY, {
     variables: { id: userId },
     skip: !isEdit,
@@ -33,12 +63,14 @@ export const UserFormPage: React.FC = () => {
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [showCreateTypeModal, setShowCreateTypeModal] = useState(false);
+  const [showCreateDepartmentModal, setShowCreateDepartmentModal] = useState(false);
 
   const [form, setForm] = useState({
     fullName: "",
     username: "",
     email: "",
-    role: "student",
+    userTypeId: "" as string | number,
     departmentId: "" as string | number,
     password: "",
     program: "",
@@ -47,12 +79,35 @@ export const UserFormPage: React.FC = () => {
   });
 
   const departments = deptData?.departments ?? [];
+  const allUserTypes = typesData?.userTypes ?? [];
+
+  // Only Super Admin can assign the Super Admin user type
+  const selectableUserTypes = useMemo(
+    () => allUserTypes.filter((ut) => (ut.isSuperAdmin ? isSuperAdmin : true)),
+    [allUserTypes, isSuperAdmin]
+  );
+
+  const selectedUserType = useMemo(
+    () =>
+      selectableUserTypes.find((ut) => String(ut.id) === String(form.userTypeId)) ?? null,
+    [selectableUserTypes, form.userTypeId]
+  );
 
   useEffect(() => {
     if (!isEdit && departments.length > 0 && form.departmentId === "") {
       setForm((prev) => ({ ...prev, departmentId: departments[0].id }));
     }
   }, [isEdit, departments, form.departmentId]);
+
+  useEffect(() => {
+    if (!isEdit && selectableUserTypes.length > 0 && form.userTypeId === "") {
+      const studentType = selectableUserTypes.find((ut) => ut.code === "student");
+      setForm((prev) => ({
+        ...prev,
+        userTypeId: studentType?.id ?? selectableUserTypes[0].id,
+      }));
+    }
+  }, [isEdit, selectableUserTypes, form.userTypeId]);
 
   useEffect(() => {
     const u = userData?.user;
@@ -62,17 +117,60 @@ export const UserFormPage: React.FC = () => {
       fullName: u.fullName || "",
       username: u.username || "",
       email: u.email || "",
-      role: u.role || "student",
+      userTypeId: u.userTypeId ?? "",
       departmentId: u.departmentId ?? "",
     }));
   }, [userData]);
 
   const saving = creating || updating;
 
+  const handleDepartmentChange = (value: string) => {
+    if (value === CREATE_NEW_DEPARTMENT_SENTINEL) {
+      setShowCreateDepartmentModal(true);
+      return;
+    }
+    setForm((prev) => ({ ...prev, departmentId: value }));
+  };
+
+  const handleDepartmentCreated = async (created: CreatedDepartment) => {
+    setShowCreateDepartmentModal(false);
+    setSuccessMsg(`Department "${created.code} — ${created.name}" created and selected.`);
+    try {
+      await refetchDepartments();
+    } catch {
+      // ignore refetch errors; Apollo mutation refetchQueries also refreshes cache
+    }
+    setForm((prev) => ({ ...prev, departmentId: created.id }));
+  };
+
+  const handleUserTypeChange = (value: string) => {
+    if (value === CREATE_NEW_TYPE_SENTINEL) {
+      setShowCreateTypeModal(true);
+      return;
+    }
+    setForm((prev) => ({ ...prev, userTypeId: value ? Number(value) : "" }));
+  };
+
+  const handleUserTypeCreated = async (created: CreatedUserType) => {
+    setShowCreateTypeModal(false);
+    setSuccessMsg(
+      `Custom user type "${created.name}" created. Configure its permissions in Access Control.`
+    );
+    await refetchUserTypes();
+    setForm((prev) => ({ ...prev, userTypeId: created.id }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     const deptId = form.departmentId === "" ? null : Number(form.departmentId);
+    const utId = form.userTypeId === "" ? null : Number(form.userTypeId);
+    if (!utId) {
+      setError("Please select a User Type.");
+      return;
+    }
+    const baseRole = selectedUserType?.baseRole;
+
     try {
       if (isEdit && userId) {
         await updateUser({
@@ -81,7 +179,7 @@ export const UserFormPage: React.FC = () => {
             input: {
               fullName: form.fullName,
               email: form.email,
-              role: form.role,
+              userTypeId: utId,
               departmentId: deptId,
             },
           },
@@ -93,12 +191,12 @@ export const UserFormPage: React.FC = () => {
               fullName: form.fullName,
               username: form.username,
               email: form.email,
-              role: form.role,
+              userTypeId: utId,
               departmentId: deptId,
               password: form.password,
-              program: form.role === "student" ? form.program : undefined,
-              academicYear: form.role === "student" ? form.academicYear : undefined,
-              designation: form.role === "professor" ? form.designation : undefined,
+              program: baseRole === "student" ? form.program : undefined,
+              academicYear: baseRole === "student" ? form.academicYear : undefined,
+              designation: baseRole === "professor" ? form.designation : undefined,
             },
           },
         });
@@ -143,7 +241,8 @@ export const UserFormPage: React.FC = () => {
           <div>
             <h3>{isEdit ? "Edit User Account" : "Create New User Account"}</h3>
             <p className="card-subtitle">
-              All accounts are persisted in the ERP database with hashed credentials.
+              All accounts are persisted in the ERP database with hashed credentials and
+              user-type-driven permissions.
             </p>
           </div>
         </div>
@@ -180,26 +279,36 @@ export const UserFormPage: React.FC = () => {
               />
             </label>
             <label className="erp-field">
-              <span className="erp-field-label">Role *</span>
+              <span className="erp-field-label">User Type *</span>
               <select
                 className="erp-select"
-                value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value })}
+                aria-label="User Type"
+                value={form.userTypeId}
+                onChange={(e) => handleUserTypeChange(e.target.value)}
                 required
               >
-                <option value="student">Student</option>
-                <option value="professor">Professor</option>
-                <option value="hod">HOD</option>
+                {canManageTypes && (
+                  <option value={CREATE_NEW_TYPE_SENTINEL}>+ Create New User Type</option>
+                )}
+                {selectableUserTypes.map((ut) => (
+                  <option key={ut.id} value={ut.id}>
+                    {ut.name}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="erp-field">
               <span className="erp-field-label">Department</span>
               <select
                 className="erp-select"
+                aria-label="Department"
                 value={form.departmentId}
-                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
               >
                 <option value="">Unassigned</option>
+                {isSuperAdmin && (
+                  <option value={CREATE_NEW_DEPARTMENT_SENTINEL}>+ Add New Department</option>
+                )}
                 {departments.map((d: { id: number; code: string; name: string }) => (
                   <option key={d.id} value={d.id}>
                     {d.code} — {d.name}
@@ -220,7 +329,7 @@ export const UserFormPage: React.FC = () => {
                 />
               </label>
             )}
-            {!isEdit && form.role === "student" && (
+            {!isEdit && selectedUserType?.baseRole === "student" && (
               <>
                 <label className="erp-field">
                   <span className="erp-field-label">Academic Program</span>
@@ -242,7 +351,7 @@ export const UserFormPage: React.FC = () => {
                 </label>
               </>
             )}
-            {!isEdit && form.role === "professor" && (
+            {!isEdit && selectedUserType?.baseRole === "professor" && (
               <label className="erp-field">
                 <span className="erp-field-label">Designation</span>
                 <input
@@ -266,7 +375,7 @@ export const UserFormPage: React.FC = () => {
         </form>
       </section>
 
-      {isEdit && (
+      {isEdit && canResetPassword && (
         <section className="card">
           <div className="card-header">
             <div>
@@ -296,6 +405,18 @@ export const UserFormPage: React.FC = () => {
           </form>
         </section>
       )}
+
+      <CreateUserTypeModal
+        open={showCreateTypeModal}
+        onClose={() => setShowCreateTypeModal(false)}
+        onCreated={handleUserTypeCreated}
+      />
+
+      <CreateDepartmentModal
+        open={showCreateDepartmentModal}
+        onClose={() => setShowCreateDepartmentModal(false)}
+        onCreated={handleDepartmentCreated}
+      />
     </div>
   );
 };

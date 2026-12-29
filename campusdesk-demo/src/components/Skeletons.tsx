@@ -363,7 +363,7 @@ export const ConfirmDialogLoadingSkeleton: React.FC<{ label: string }> = ({ labe
 
 export const DashboardSkeleton: React.FC<{
   kpiCount?: number;
-  role?: "hod" | "professor" | "student";
+  role?: "super_admin" | "hod" | "professor" | "student" | "custom";
 }> = ({ kpiCount = 4, role }) => {
   if (role === "student") {
     return (
@@ -795,4 +795,107 @@ export const ProfileEditSkeleton: React.FC = () => (
     hasTextarea
     ariaLabel="Loading profile form"
   />
+);
+
+/* ==========================================================================
+   Academic Hierarchy & Department Management Skeletons
+   ========================================================================== */
+
+interface AcademicHierarchyOverviewSkeletonProps {
+  kpiCount?: number;
+  hodCards?: number;
+  showDepartmentActionHint?: boolean;
+}
+
+export const AcademicHierarchyOverviewSkeleton: React.FC<AcademicHierarchyOverviewSkeletonProps> = ({
+  kpiCount = 5,
+  hodCards = 3,
+  showDepartmentActionHint = true,
+}) => (
+  <div
+    className="lms-hierarchy-shell"
+    role="status"
+    aria-live="polite"
+    aria-busy="true"
+    aria-label="Loading academic hierarchy overview"
+  >
+    <div className="lms-kpi-grid" aria-hidden="true">
+      {Array.from({ length: kpiCount }).map((_, idx) => (
+        <div
+          key={idx}
+          className={`lms-kpi-card${idx === 1 && showDepartmentActionHint ? " lms-kpi-card-skeleton-interactive" : ""}`}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+            <Skeleton width={idx === 1 ? 104 : 92 + (idx % 2) * 18} height={12} />
+            {idx === 1 && showDepartmentActionHint && (
+              <Skeleton width={64} height={18} variant="pill" />
+            )}
+          </div>
+          <Skeleton width={54} height={28} style={{ marginTop: 4 }} />
+        </div>
+      ))}
+    </div>
+
+    <section className="card" aria-hidden="true">
+      <div className="card-header">
+        <div className="erp-skeleton-stack" style={{ flex: 1 }}>
+          <Skeleton width={235} height={18} />
+          <Skeleton width={340} height={13} />
+        </div>
+      </div>
+
+      <div className="lms-entity-grid">
+        {Array.from({ length: hodCards }).map((_, idx) => (
+          <div key={idx} className="lms-entity-card" style={{ cursor: "default" }}>
+            <div className="lms-entity-card-top">
+              <Skeleton width={44} height={44} variant="circle" />
+              <div className="erp-skeleton-stack" style={{ flex: 1 }}>
+                <Skeleton width="72%" height={15} />
+                <Skeleton width="56%" height={12} />
+              </div>
+            </div>
+            <div className="erp-skeleton-row" style={{ justifyContent: "space-between" }}>
+              <Skeleton width={76} height={22} variant="pill" />
+              <Skeleton width={72} height={22} variant="pill" />
+              <Skeleton width={74} height={22} variant="pill" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  </div>
+);
+
+export const DepartmentManagementSkeleton: React.FC<{ rows?: number }> = ({ rows = 4 }) => (
+  <div
+    role="status"
+    aria-live="polite"
+    aria-busy="true"
+    aria-label="Loading departments"
+  >
+    <div className="lms-dept-create-form" aria-hidden="true">
+      <div className="erp-field">
+        <Skeleton width={54} height={12} />
+        <Skeleton width="100%" height={38} radius={6} />
+      </div>
+      <div className="erp-field">
+        <Skeleton width={128} height={12} />
+        <Skeleton width="100%" height={38} radius={6} />
+      </div>
+      <Skeleton width={144} height={38} radius={6} />
+    </div>
+
+    <div style={{ marginTop: "1rem" }}>
+      <TableSkeleton
+        columns={[
+          { label: "Code", kind: "badge" },
+          { label: "Department Name", kind: "text" },
+          { label: "Linked Records", kind: "text" },
+          { label: "Actions", kind: "actions" },
+        ]}
+        rows={rows}
+        ariaLabel="Loading department list"
+      />
+    </div>
+  </div>
 );

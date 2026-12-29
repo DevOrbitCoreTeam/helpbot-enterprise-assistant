@@ -160,12 +160,12 @@ export const DashboardPage: React.FC = () => {
 
       {loading && (
         <DashboardSkeleton
-          kpiCount={user?.role === "hod" ? 8 : 4}
+          kpiCount={user?.role === "hod" || user?.role === "super_admin" || user?.isSuperAdmin || user?.role === "custom" ? 8 : 4}
           role={user?.role}
         />
       )}
 
-      {!loading && summary && summary.role === "hod" && (
+      {!loading && summary && (summary.role === "hod" || summary.role === "super_admin" || summary.role === "custom") && (
         <>
           {departmentDefaultsEnabled && (
             <div className="kpi-grid">

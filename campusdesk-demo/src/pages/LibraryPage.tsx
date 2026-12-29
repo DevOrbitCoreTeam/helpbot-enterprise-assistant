@@ -19,9 +19,13 @@ interface LibraryBookRow {
 }
 
 export const LibraryPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const role = user?.role || "student";
-  const canManage = role === "hod" || role === "professor";
+  const hasPerms = Array.isArray(user?.permissions);
+  const canUpload = hasPerms ? hasPermission("library.upload") : role === "hod" || role === "professor" || role === "super_admin";
+  const canEditLib = hasPerms ? hasPermission("library.edit") : role === "hod" || role === "professor" || role === "super_admin";
+  const canDeleteLib = hasPerms ? hasPermission("library.delete") : role === "hod" || role === "professor" || role === "super_admin";
+  const canManage = canUpload || canEditLib || canDeleteLib;
 
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -42,7 +46,7 @@ export const LibraryPage: React.FC = () => {
   const books = data?.libraryBooks ?? [];
 
   const canManageBook = (b: LibraryBookRow) => {
-    if (role === "hod") return true;
+    if (role === "super_admin" || user?.isSuperAdmin || role === "hod" || role === "custom") return true;
     if (role === "professor") return b.uploadedBy === user?.id;
     return false;
   };
@@ -141,7 +145,7 @@ export const LibraryPage: React.FC = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            {canManage && (
+            {canUpload && (
               <Link className="btn btn-primary" to="/library/upload">
                 Upload PDF
               </Link>
@@ -203,12 +207,12 @@ export const LibraryPage: React.FC = () => {
                         >
                           Download
                         </button>
-                        {canManageBook(b) && (
+                        {canEditLib && canManageBook(b) && (
                           <Link className="btn btn-sm" to={`/library/${b.id}/edit`}>
                             Edit
                           </Link>
                         )}
-                        {canManageBook(b) && (
+                        {canDeleteLib && canManageBook(b) && (
                           <button
                             type="button"
                             className="btn btn-sm btn-subtle-danger"

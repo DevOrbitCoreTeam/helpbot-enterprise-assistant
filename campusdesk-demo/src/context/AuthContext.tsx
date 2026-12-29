@@ -11,12 +11,24 @@ import {
   syncHelpBotRoute,
   unmountHelpBotWidget,
 } from "../integrations/helpbot-loader";
+import {
+  isSuperAdminSubject,
+  userHasAnyPermission,
+  userHasPermission,
+  type ErpUserRole,
+} from "../utils/permissions";
 
 export interface AuthUser {
   id: number;
   username: string;
   email: string;
-  role: "hod" | "professor" | "student";
+  role: ErpUserRole;
+  baseRole?: ErpUserRole;
+  userTypeId?: number | null;
+  userTypeCode?: string;
+  userTypeName?: string;
+  isSuperAdmin?: boolean;
+  permissions?: string[];
   fullName: string;
   departmentId?: number | null;
   departmentName?: string | null;
@@ -24,11 +36,14 @@ export interface AuthUser {
   isActive: boolean;
 }
 
-interface AuthContextValue {
+export interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   helpbotStatus: "idle" | "mounted" | "offline";
   helpbotMessage: string | null;
+  isSuperAdmin: boolean;
+  hasPermission: (permissionKey: string) => boolean;
+  hasAnyPermission: (permissionKeys: readonly string[]) => boolean;
   login: (identifier: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
@@ -138,6 +153,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [clearLocalSession]);
 
+  const isSuperAdmin = isSuperAdminSubject(user);
+
+  const hasPermission = useCallback(
+    (permissionKey: string) => userHasPermission(user, permissionKey),
+    [user]
+  );
+
+  const hasAnyPermission = useCallback(
+    (permissionKeys: readonly string[]) => userHasAnyPermission(user, permissionKeys),
+    [user]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -145,6 +172,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         helpbotStatus,
         helpbotMessage,
+        isSuperAdmin,
+        hasPermission,
+        hasAnyPermission,
         login,
         logout,
         refreshSession,

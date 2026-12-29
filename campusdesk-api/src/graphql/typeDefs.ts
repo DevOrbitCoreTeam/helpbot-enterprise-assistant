@@ -1,8 +1,10 @@
 export const typeDefs = `#graphql
   enum UserRole {
+    super_admin
     hod
     professor
     student
+    custom
   }
 
   enum ProfileStatus {
@@ -46,10 +48,61 @@ export const typeDefs = `#graphql
     Evaluated
   }
 
+  enum MaterialKind {
+    pdf
+    image
+  }
+
+  enum MaterialReadingStatus {
+    NotStarted
+    InProgress
+    Completed
+  }
+
   type Department {
     id: Int!
     code: String!
     name: String!
+    userCount: Int!
+    courseCount: Int!
+    libraryBookCount: Int!
+    createdAt: String!
+  }
+
+  type UserType {
+    id: Int!
+    code: String!
+    name: String!
+    description: String!
+    baseRole: UserRole!
+    isSystem: Boolean!
+    isSuperAdmin: Boolean!
+    isActive: Boolean!
+    displayOrder: Int!
+    createdAt: String!
+  }
+
+  type PermissionItem {
+    id: Int!
+    permissionKey: String!
+    module: String!
+    moduleLabel: String!
+    feature: String!
+    description: String!
+    displayOrder: Int!
+    superAdminOnly: Boolean!
+  }
+
+  type PermissionMatrixEntry {
+    userTypeId: Int!
+    permissionKey: String!
+    isEnabled: Boolean!
+  }
+
+  type AccessControlMatrix {
+    userTypes: [UserType!]!
+    permissions: [PermissionItem!]!
+    entries: [PermissionMatrixEntry!]!
   }
 
   type AuthUser {
@@ -57,6 +110,12 @@ export const typeDefs = `#graphql
     username: String!
     email: String!
     role: UserRole!
+    baseRole: UserRole!
+    userTypeId: Int
+    userTypeCode: String!
+    userTypeName: String!
+    isSuperAdmin: Boolean!
+    permissions: [String!]!
     fullName: String!
     departmentId: Int
     departmentName: String
@@ -208,6 +267,10 @@ export const typeDefs = `#graphql
     username: String!
     email: String!
     role: UserRole!
+    userTypeId: Int
+    userTypeCode: String!
+    userTypeName: String!
+    isSuperAdmin: Boolean!
     fullName: String!
     departmentId: Int
     departmentName: String
@@ -339,6 +402,10 @@ export const typeDefs = `#graphql
     studentName: String!
     studentCode: String
     answers: [String!]!
+    writtenResponse: String!
+    submissionFileName: String
+    submissionSizeBytes: Int
+    isLate: Boolean!
     status: String!
     marksAwarded: Float
     feedback: String!
@@ -352,6 +419,9 @@ export const typeDefs = `#graphql
     courseId: Int!
     title: String!
     instructions: String!
+    contentMarkdown: String!
+    attachmentFileName: String
+    attachmentSizeBytes: Int
     questions: [String!]!
     maxMarks: Float!
     deadline: String!
@@ -556,11 +626,37 @@ export const typeDefs = `#graphql
     examId: Int!
   }
 
+  input DepartmentCreateInput {
+    code: String!
+    name: String!
+  }
+
+  input DepartmentUpdateInput {
+    code: String
+    name: String
+  }
+
+  input UserTypeCreateInput {
+    name: String!
+    description: String
+  }
+
+  input PermissionUpdateItemInput {
+    userTypeId: Int!
+    permissionKey: String!
+    isEnabled: Boolean!
+  }
+
+  input PermissionMatrixUpdateInput {
+    updates: [PermissionUpdateItemInput!]!
+  }
+
   input UserCreateInput {
     username: String!
     email: String!
     password: String!
-    role: UserRole!
+    role: UserRole
+    userTypeId: Int
     fullName: String!
     departmentId: Int
     isActive: Boolean
@@ -573,6 +669,7 @@ export const typeDefs = `#graphql
     email: String
     fullName: String
     role: UserRole
+    userTypeId: Int
     departmentId: Int
     isActive: Boolean
   }
@@ -618,7 +715,18 @@ export const typeDefs = `#graphql
   input ActivityCreateInput {
     title: String!
     instructions: String
-    questions: [String!]!
+    contentMarkdown: String
+    questions: [String!]
+    maxMarks: Float
+    deadline: String
+    isPublished: Boolean
+  }
+
+  input ActivityUpdateInput {
+    title: String
+    instructions: String
+    contentMarkdown: String
+    questions: [String!]
     maxMarks: Float
     deadline: String
     isPublished: Boolean
@@ -695,13 +803,253 @@ export const typeDefs = `#graphql
     feedback: String
   }
 
+
+  type AcademicHierarchyKpis {
+    totalHods: Int!
+    totalDepartments: Int!
+    totalProfessors: Int!
+    totalCourses: Int!
+    totalStudents: Int!
+  }
+
+  type HodOverviewItem {
+    hodId: Int!
+    hodName: String!
+    hodEmail: String!
+    hodUsername: String!
+    photoUrl: String!
+    departmentId: Int
+    departmentName: String!
+    departmentCode: String!
+    professorCount: Int!
+    courseCount: Int!
+    studentCount: Int!
+  }
+
+  type AcademicHierarchyOverview {
+    scope: String!
+    kpis: AcademicHierarchyKpis!
+    hods: [HodOverviewItem!]!
+  }
+
+  type DepartmentProfessorItem {
+    professorId: Int!
+    fullName: String!
+    email: String!
+    professorCode: String!
+    designation: String!
+    photoUrl: String!
+    departmentId: Int!
+    departmentName: String!
+    subjectCount: Int!
+    subjectCodes: [String!]!
+    enrolledStudentCount: Int!
+    materialCount: Int!
+    assignmentCount: Int!
+    examCount: Int!
+  }
+
+  type DepartmentProfessorsResult {
+    department: Department!
+    hodName: String
+    hodEmail: String
+    professors: [DepartmentProfessorItem!]!
+  }
+
+  type ProfessorProfileBrief {
+    professorId: Int!
+    fullName: String!
+    email: String!
+    professorCode: String!
+    designation: String!
+    photoUrl: String!
+    departmentId: Int
+    departmentName: String!
+    departmentCode: String!
+  }
+
+  type ProfessorSubjectSummary {
+    courseId: Int!
+    code: String!
+    name: String!
+    academicYear: String!
+    enrolledCount: Int!
+    materialCount: Int!
+    assignmentCount: Int!
+    examCount: Int!
+    assignmentCompletionPercent: Int!
+  }
+
+  type ProfessorStudentRow {
+    studentId: Int!
+    studentName: String!
+    studentCode: String!
+    studentEmail: String!
+    photoUrl: String!
+    departmentName: String!
+    program: String!
+    academicYear: String!
+    courseId: Int!
+    courseCode: String!
+    courseName: String!
+    notesProgressPercent: Int!
+    completedAssignments: Int!
+    totalAssignments: Int!
+    assignmentCompletionPercent: Int!
+    completedExams: Int!
+    totalExams: Int!
+    examCompletionPercent: Int!
+    overallProgressPercent: Int!
+  }
+
+  type ProfessorAcademicOverview {
+    professor: ProfessorProfileBrief!
+    uniqueStudentCount: Int!
+    subjects: [ProfessorSubjectSummary!]!
+    students: [ProfessorStudentRow!]!
+    totalStudentRows: Int!
+    page: Int!
+    pageSize: Int!
+  }
+
+  type StudentAnalysisProfile {
+    studentId: Int!
+    fullName: String!
+    studentCode: String!
+    email: String!
+    photoUrl: String!
+    departmentName: String!
+    program: String!
+    academicYear: String!
+    selectedSubject: String!
+    professorName: String!
+  }
+
+  type StudentMaterialAnalysisItem {
+    materialId: Int!
+    courseId: Int!
+    courseCode: String!
+    title: String!
+    kind: MaterialKind!
+    uploadDate: String!
+    totalPages: Int!
+    pagesRead: Int!
+    lastPageViewed: Int!
+    progressPercent: Int!
+    status: MaterialReadingStatus!
+  }
+
+  type StudentAssignmentAnalysisItem {
+    activityId: Int!
+    courseId: Int!
+    courseCode: String!
+    title: String!
+    createdAt: String!
+    deadline: String
+    maxMarks: Float!
+    submissionId: Int
+    status: String!
+    submittedAt: String
+    submissionFileName: String
+    marksAwarded: Float
+    feedback: String
+  }
+
+  type StudentExamAnalysisItem {
+    examId: Int!
+    courseId: Int!
+    courseCode: String!
+    courseName: String!
+    title: String!
+    questionCount: Int!
+    examDate: String!
+    submissionStatus: String!
+    evaluationStatus: String!
+    resultsPublished: Boolean!
+    marksAwarded: Float
+    maxScore: Float
+  }
+
+  type StudentAcademicSummary {
+    totalNotes: Int!
+    notesCompletionPercent: Int!
+    totalAssignments: Int!
+    completedAssignments: Int!
+    pendingAssignments: Int!
+    totalExams: Int!
+    completedExams: Int!
+    evaluationsPending: Int!
+    publishedExamResults: Int!
+  }
+
+  type StudentAcademicAnalysis {
+    student: StudentAnalysisProfile!
+    materials: [StudentMaterialAnalysisItem!]!
+    assignments: [StudentAssignmentAnalysisItem!]!
+    exams: [StudentExamAnalysisItem!]!
+    summary: StudentAcademicSummary!
+  }
+
+  type MaterialProgressSnapshot {
+    pagesReadCount: Int!
+    totalPages: Int!
+    lastPageViewed: Int!
+    progressPercent: Int!
+    status: MaterialReadingStatus!
+    lastViewedAt: String!
+  }
+
+  type CourseMaterialItem {
+    id: Int!
+    courseId: Int!
+    title: String!
+    description: String!
+    kind: MaterialKind!
+    fileName: String!
+    mimeType: String!
+    fileSizeBytes: Int!
+    totalPages: Int!
+    isPublished: Boolean!
+    uploadedByName: String!
+    createdAt: String!
+    updatedAt: String!
+    myProgress: MaterialProgressSnapshot
+    averageProgressPercent: Int!
+    studentsStartedCount: Int!
+  }
+
+  type MaterialProgressResult {
+    materialId: Int!
+    pagesReadCount: Int!
+    totalPages: Int!
+    lastPageViewed: Int!
+    progressPercent: Int!
+    status: MaterialReadingStatus!
+    lastViewedAt: String!
+  }
+
+  input CourseMaterialUpdateInput {
+    title: String
+    description: String
+    isPublished: Boolean
+  }
+
+  input RecordMaterialPageProgressInput {
+    materialId: Int!
+    pageNumber: Int!
+    totalPages: Int
+  }
+
   type Query {
     me: AuthUser!
     departments: [Department!]!
     notifications: [NotificationItem!]!
     dashboardSummary: DashboardSummary!
 
-    users(role: UserRole, search: String): [UserRecord!]!
+    userTypes: [UserType!]!
+    accessControlMatrix: AccessControlMatrix!
+
+    users(role: UserRole, userTypeId: Int, search: String): [UserRecord!]!
     user(id: Int!): UserRecord!
 
     myProfile: MyProfile!
@@ -709,6 +1057,21 @@ export const typeDefs = `#graphql
 
     courses: [CourseSummary!]!
     course(id: Int!): CourseDetail!
+    academicHierarchyOverview: AcademicHierarchyOverview!
+    departmentProfessors(departmentId: Int): DepartmentProfessorsResult!
+    professorAcademicOverview(
+      professorId: Int
+      courseId: Int
+      search: String
+      page: Int
+      pageSize: Int
+    ): ProfessorAcademicOverview!
+    studentAcademicAnalysis(
+      studentId: Int!
+      professorId: Int
+      courseId: Int
+    ): StudentAcademicAnalysis!
+    courseMaterials(courseId: Int!): [CourseMaterialItem!]!
 
     libraryBooks(subject: String, search: String): [LibraryBook!]!
 
@@ -721,6 +1084,13 @@ export const typeDefs = `#graphql
   type Mutation {
     login(identifier: String!, password: String!): AuthPayload!
     logout: LogoutPayload!
+
+    createDepartment(input: DepartmentCreateInput!): Department!
+    updateDepartment(id: Int!, input: DepartmentUpdateInput!): Department!
+    deleteDepartment(id: Int!): DeletePayload!
+
+    createUserType(input: UserTypeCreateInput!): UserType!
+    updateAccessControlMatrix(input: PermissionMatrixUpdateInput!): AccessControlMatrix!
 
     createUser(input: UserCreateInput!): UserRecord!
     updateUser(id: Int!, input: UserUpdateInput!): UserRecord!
@@ -738,8 +1108,12 @@ export const typeDefs = `#graphql
     deleteCourse(id: Int!): DeletePayload!
     registerForCourse(courseId: Int!): CourseRegistrationResult!
     createActivity(courseId: Int!, input: ActivityCreateInput!): CourseActivity!
+    updateActivity(activityId: Int!, input: ActivityUpdateInput!): CourseActivity!
     submitActivity(activityId: Int!, answers: [String!]!): ActivitySubmission!
-    gradeSubmission(submissionId: Int!, marksAwarded: Float!, feedback: String): ActivitySubmission!
+    gradeSubmission(submissionId: Int!, marksAwarded: Float!, feedback: String, status: String): ActivitySubmission!
+    updateCourseMaterial(materialId: Int!, input: CourseMaterialUpdateInput!): CourseMaterialItem!
+    deleteCourseMaterial(materialId: Int!): DeletePayload!
+    recordMaterialPageProgress(input: RecordMaterialPageProgressInput!): MaterialProgressResult!
 
     updateLibraryBook(id: Int!, input: LibraryUpdateInput!): LibraryBook!
     deleteLibraryBook(id: Int!): DeletePayload!

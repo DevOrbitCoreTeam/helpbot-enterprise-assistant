@@ -7,6 +7,12 @@ export const ME_QUERY = gql`
       username
       email
       role
+      baseRole
+      userTypeId
+      userTypeCode
+      userTypeName
+      isSuperAdmin
+      permissions
       fullName
       departmentId
       departmentName
@@ -26,6 +32,12 @@ export const LOGIN_MUTATION = gql`
         username
         email
         role
+        baseRole
+        userTypeId
+        userTypeCode
+        userTypeName
+        isSuperAdmin
+        permissions
         fullName
         departmentId
         departmentName
@@ -50,6 +62,57 @@ export const DEPARTMENTS_QUERY = gql`
       id
       code
       name
+    }
+  }
+`;
+
+export const DEPARTMENTS_MANAGEMENT_QUERY = gql`
+  query DepartmentsManagement {
+    departments {
+      id
+      code
+      name
+      userCount
+      courseCount
+      libraryBookCount
+      createdAt
+    }
+  }
+`;
+
+export const CREATE_DEPARTMENT_MUTATION = gql`
+  mutation CreateDepartment($input: DepartmentCreateInput!) {
+    createDepartment(input: $input) {
+      id
+      code
+      name
+      userCount
+      courseCount
+      libraryBookCount
+      createdAt
+    }
+  }
+`;
+
+export const UPDATE_DEPARTMENT_MUTATION = gql`
+  mutation UpdateDepartment($id: Int!, $input: DepartmentUpdateInput!) {
+    updateDepartment(id: $id, input: $input) {
+      id
+      code
+      name
+      userCount
+      courseCount
+      libraryBookCount
+      createdAt
+    }
+  }
+`;
+
+export const DELETE_DEPARTMENT_MUTATION = gql`
+  mutation DeleteDepartment($id: Int!) {
+    deleteDepartment(id: $id) {
+      deleted
+      id
     }
   }
 `;
@@ -168,12 +231,16 @@ export const DASHBOARD_SUMMARY_QUERY = gql`
 `;
 
 export const USERS_QUERY = gql`
-  query Users($role: UserRole, $search: String) {
-    users(role: $role, search: $search) {
+  query Users($role: UserRole, $userTypeId: Int, $search: String) {
+    users(role: $role, userTypeId: $userTypeId, search: $search) {
       id
       username
       email
       role
+      userTypeId
+      userTypeCode
+      userTypeName
+      isSuperAdmin
       fullName
       departmentId
       departmentName
@@ -194,6 +261,10 @@ export const USER_QUERY = gql`
       username
       email
       role
+      userTypeId
+      userTypeCode
+      userTypeName
+      isSuperAdmin
       fullName
       departmentId
       departmentName
@@ -436,6 +507,9 @@ export const COURSE_DETAIL_QUERY = gql`
         courseId
         title
         instructions
+        contentMarkdown
+        attachmentFileName
+        attachmentSizeBytes
         questions
         maxMarks
         deadline
@@ -444,6 +518,10 @@ export const COURSE_DETAIL_QUERY = gql`
         mySubmission {
           id
           answers
+          writtenResponse
+          submissionFileName
+          submissionSizeBytes
+          isLate
           status
           marksAwarded
           feedback
@@ -456,6 +534,10 @@ export const COURSE_DETAIL_QUERY = gql`
           studentName
           studentCode
           answers
+          writtenResponse
+          submissionFileName
+          submissionSizeBytes
+          isLate
           status
           marksAwarded
           feedback
@@ -528,8 +610,8 @@ export const SUBMIT_ACTIVITY_MUTATION = gql`
 `;
 
 export const GRADE_SUBMISSION_MUTATION = gql`
-  mutation GradeSubmission($submissionId: Int!, $marksAwarded: Float!, $feedback: String) {
-    gradeSubmission(submissionId: $submissionId, marksAwarded: $marksAwarded, feedback: $feedback) {
+  mutation GradeSubmission($submissionId: Int!, $marksAwarded: Float!, $feedback: String, $status: String) {
+    gradeSubmission(submissionId: $submissionId, marksAwarded: $marksAwarded, feedback: $feedback, status: $status) {
       id
       status
       marksAwarded
@@ -836,6 +918,382 @@ export const PUBLISH_EXAM_RESULTS_MUTATION = gql`
     publishExamResults(examId: $examId) {
       resultsPublished
       examId
+    }
+  }
+`;
+
+export const USER_TYPES_QUERY = gql`
+  query UserTypes {
+    userTypes {
+      id
+      code
+      name
+      description
+      baseRole
+      isSystem
+      isSuperAdmin
+      isActive
+      displayOrder
+      createdAt
+    }
+  }
+`;
+
+export const CREATE_USER_TYPE_MUTATION = gql`
+  mutation CreateUserType($input: UserTypeCreateInput!) {
+    createUserType(input: $input) {
+      id
+      code
+      name
+      description
+      baseRole
+      isSystem
+      isSuperAdmin
+      isActive
+      displayOrder
+      createdAt
+    }
+  }
+`;
+
+export const ACCESS_CONTROL_MATRIX_QUERY = gql`
+  query AccessControlMatrix {
+    accessControlMatrix {
+      userTypes {
+        id
+        code
+        name
+        description
+        baseRole
+        isSystem
+        isSuperAdmin
+        isActive
+        displayOrder
+      }
+      permissions {
+        id
+        permissionKey
+        module
+        moduleLabel
+        feature
+        description
+        displayOrder
+        superAdminOnly
+      }
+      entries {
+        userTypeId
+        permissionKey
+        isEnabled
+      }
+    }
+  }
+`;
+
+export const UPDATE_ACCESS_CONTROL_MATRIX_MUTATION = gql`
+  mutation UpdateAccessControlMatrix($input: PermissionMatrixUpdateInput!) {
+    updateAccessControlMatrix(input: $input) {
+      userTypes {
+        id
+        code
+        name
+        description
+        baseRole
+        isSystem
+        isSuperAdmin
+        isActive
+        displayOrder
+      }
+      permissions {
+        id
+        permissionKey
+        module
+        moduleLabel
+        feature
+        description
+        displayOrder
+        superAdminOnly
+      }
+      entries {
+        userTypeId
+        permissionKey
+        isEnabled
+      }
+    }
+  }
+`;
+
+
+export const UPDATE_ACTIVITY_MUTATION = gql`
+  mutation UpdateActivity($activityId: Int!, $input: ActivityUpdateInput!) {
+    updateActivity(activityId: $activityId, input: $input) {
+      id
+      title
+      isPublished
+    }
+  }
+`;
+
+export const ACADEMIC_HIERARCHY_OVERVIEW_QUERY = gql`
+  query AcademicHierarchyOverview {
+    academicHierarchyOverview {
+      scope
+      kpis {
+        totalHods
+        totalDepartments
+        totalProfessors
+        totalCourses
+        totalStudents
+      }
+      hods {
+        hodId
+        hodName
+        hodEmail
+        hodUsername
+        photoUrl
+        departmentId
+        departmentName
+        departmentCode
+        professorCount
+        courseCount
+        studentCount
+      }
+    }
+  }
+`;
+
+export const DEPARTMENT_PROFESSORS_QUERY = gql`
+  query DepartmentProfessors($departmentId: Int) {
+    departmentProfessors(departmentId: $departmentId) {
+      department {
+        id
+        code
+        name
+      }
+      hodName
+      hodEmail
+      professors {
+        professorId
+        fullName
+        email
+        professorCode
+        designation
+        photoUrl
+        departmentId
+        departmentName
+        subjectCount
+        subjectCodes
+        enrolledStudentCount
+        materialCount
+        assignmentCount
+        examCount
+      }
+    }
+  }
+`;
+
+export const PROFESSOR_ACADEMIC_OVERVIEW_QUERY = gql`
+  query ProfessorAcademicOverview(
+    $professorId: Int
+    $courseId: Int
+    $search: String
+    $page: Int
+    $pageSize: Int
+  ) {
+    professorAcademicOverview(
+      professorId: $professorId
+      courseId: $courseId
+      search: $search
+      page: $page
+      pageSize: $pageSize
+    ) {
+      professor {
+        professorId
+        fullName
+        email
+        professorCode
+        designation
+        photoUrl
+        departmentId
+        departmentName
+        departmentCode
+      }
+      uniqueStudentCount
+      subjects {
+        courseId
+        code
+        name
+        academicYear
+        enrolledCount
+        materialCount
+        assignmentCount
+        examCount
+        assignmentCompletionPercent
+      }
+      students {
+        studentId
+        studentName
+        studentCode
+        studentEmail
+        photoUrl
+        departmentName
+        program
+        academicYear
+        courseId
+        courseCode
+        courseName
+        notesProgressPercent
+        completedAssignments
+        totalAssignments
+        assignmentCompletionPercent
+        completedExams
+        totalExams
+        examCompletionPercent
+        overallProgressPercent
+      }
+      totalStudentRows
+      page
+      pageSize
+    }
+  }
+`;
+
+export const STUDENT_ACADEMIC_ANALYSIS_QUERY = gql`
+  query StudentAcademicAnalysis($studentId: Int!, $professorId: Int, $courseId: Int) {
+    studentAcademicAnalysis(
+      studentId: $studentId
+      professorId: $professorId
+      courseId: $courseId
+    ) {
+      student {
+        studentId
+        fullName
+        studentCode
+        email
+        photoUrl
+        departmentName
+        program
+        academicYear
+        selectedSubject
+        professorName
+      }
+      materials {
+        materialId
+        courseId
+        courseCode
+        title
+        kind
+        uploadDate
+        totalPages
+        pagesRead
+        lastPageViewed
+        progressPercent
+        status
+      }
+      assignments {
+        activityId
+        courseId
+        courseCode
+        title
+        createdAt
+        deadline
+        maxMarks
+        submissionId
+        status
+        submittedAt
+        submissionFileName
+        marksAwarded
+        feedback
+      }
+      exams {
+        examId
+        courseId
+        courseCode
+        courseName
+        title
+        questionCount
+        examDate
+        submissionStatus
+        evaluationStatus
+        resultsPublished
+        marksAwarded
+        maxScore
+      }
+      summary {
+        totalNotes
+        notesCompletionPercent
+        totalAssignments
+        completedAssignments
+        pendingAssignments
+        totalExams
+        completedExams
+        evaluationsPending
+        publishedExamResults
+      }
+    }
+  }
+`;
+
+export const COURSE_MATERIALS_QUERY = gql`
+  query CourseMaterials($courseId: Int!) {
+    courseMaterials(courseId: $courseId) {
+      id
+      courseId
+      title
+      description
+      kind
+      fileName
+      mimeType
+      fileSizeBytes
+      totalPages
+      isPublished
+      uploadedByName
+      createdAt
+      updatedAt
+      myProgress {
+        pagesReadCount
+        totalPages
+        lastPageViewed
+        progressPercent
+        status
+        lastViewedAt
+      }
+      averageProgressPercent
+      studentsStartedCount
+    }
+  }
+`;
+
+export const UPDATE_COURSE_MATERIAL_MUTATION = gql`
+  mutation UpdateCourseMaterial($materialId: Int!, $input: CourseMaterialUpdateInput!) {
+    updateCourseMaterial(materialId: $materialId, input: $input) {
+      id
+      title
+      description
+      isPublished
+      updatedAt
+    }
+  }
+`;
+
+export const DELETE_COURSE_MATERIAL_MUTATION = gql`
+  mutation DeleteCourseMaterial($materialId: Int!) {
+    deleteCourseMaterial(materialId: $materialId) {
+      deleted
+      id
+    }
+  }
+`;
+
+export const RECORD_MATERIAL_PAGE_PROGRESS_MUTATION = gql`
+  mutation RecordMaterialPageProgress($input: RecordMaterialPageProgressInput!) {
+    recordMaterialPageProgress(input: $input) {
+      materialId
+      pagesReadCount
+      totalPages
+      lastPageViewed
+      progressPercent
+      status
+      lastViewedAt
     }
   }
 `;

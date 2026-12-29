@@ -9,19 +9,28 @@ import {
   UPDATE_COURSE_MUTATION,
   USERS_QUERY,
 } from "../graphql/operations";
+import {
+  CreateDepartmentModal,
+  type CreatedDepartment,
+} from "../components/CreateDepartmentModal";
 import { useAuth } from "../context/AuthContext";
+
+const CREATE_NEW_DEPARTMENT_SENTINEL = "__create_new_department__";
 
 export const CourseFormPage: React.FC = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isSuperAdmin } = useAuth();
+  const canManageDepartments = Boolean(
+    isSuperAdmin || user?.isSuperAdmin || user?.role === "super_admin"
+  );
   const courseId = id ? Number(id) : null;
   const isEdit = Boolean(courseId);
 
-  const { data: deptData } = useQuery(DEPARTMENTS_QUERY);
+  const { data: deptData, refetch: refetchDepartments } = useQuery(DEPARTMENTS_QUERY);
   const { data: profData } = useQuery(USERS_QUERY, {
     variables: { role: "professor" },
-    skip: user?.role !== "hod",
+    skip: user?.role !== "hod" && user?.role !== "super_admin" && !user?.isSuperAdmin,
   });
   const { data: courseData } = useQuery(COURSE_DETAIL_QUERY, {
     variables: { id: courseId },
@@ -36,6 +45,8 @@ export const CourseFormPage: React.FC = () => {
   });
 
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [showCreateDepartmentModal, setShowCreateDepartmentModal] = useState(false);
   const [form, setForm] = useState({
     code: "",
     name: "",
@@ -61,7 +72,7 @@ export const CourseFormPage: React.FC = () => {
   }, [isEdit, departments, form.departmentId, user?.departmentId]);
 
   useEffect(() => {
-    if (!isEdit && user?.role === "hod" && professors.length > 0 && form.professorId === user.id) {
+    if (!isEdit && (user?.role === "hod" || user?.role === "super_admin" || user?.isSuperAdmin) && professors.length > 0 && form.professorId === user.id) {
       setForm((prev) => ({ ...prev, professorId: professors[0].id }));
     }
   }, [isEdit, user?.role, user?.id, professors, form.professorId]);
@@ -83,6 +94,25 @@ export const CourseFormPage: React.FC = () => {
   }, [courseData]);
 
   const saving = creating || updating;
+
+  const handleDepartmentChange = (value: string) => {
+    if (value === CREATE_NEW_DEPARTMENT_SENTINEL) {
+      setShowCreateDepartmentModal(true);
+      return;
+    }
+    setForm((prev) => ({ ...prev, departmentId: value }));
+  };
+
+  const handleDepartmentCreated = async (created: CreatedDepartment) => {
+    setShowCreateDepartmentModal(false);
+    setSuccessMsg(`Department "${created.code} — ${created.name}" created and selected.`);
+    try {
+      await refetchDepartments();
+    } catch {
+      // ignore refetch errors; Apollo mutation refetchQueries also refreshes cache
+    }
+    setForm((prev) => ({ ...prev, departmentId: created.id }));
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,6 +166,11 @@ export const CourseFormPage: React.FC = () => {
           {error}
         </div>
       )}
+      {successMsg && (
+        <div className="notice-box success" role="status">
+          {successMsg}
+        </div>
+      )}
 
       <section className="card">
         <div className="card-header">
@@ -173,9 +208,13 @@ export const CourseFormPage: React.FC = () => {
               <span className="erp-field-label">Department</span>
               <select
                 className="erp-select"
+                aria-label="Department"
                 value={form.departmentId}
-                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
               >
+                {canManageDepartments && (
+                  <option value={CREATE_NEW_DEPARTMENT_SENTINEL}>+ Add New Department</option>
+                )}
                 {departments.map((d: { id: number; code: string; name: string }) => (
                   <option key={d.id} value={d.id}>
                     {d.code} — {d.name}
@@ -183,7 +222,7 @@ export const CourseFormPage: React.FC = () => {
                 ))}
               </select>
             </label>
-            {user?.role === "hod" && (
+            {(user?.role === "hod" || user?.role === "super_admin" || user?.isSuperAdmin) && (
               <label className="erp-field">
                 <span className="erp-field-label">Assigned Professor</span>
                 <select
@@ -257,6 +296,12 @@ export const CourseFormPage: React.FC = () => {
           </div>
         </form>
       </section>
+
+      <CreateDepartmentModal
+        open={showCreateDepartmentModal}
+        onClose={() => setShowCreateDepartmentModal(false)}
+        onCreated={handleDepartmentCreated}
+      />
     </div>
   );
 };

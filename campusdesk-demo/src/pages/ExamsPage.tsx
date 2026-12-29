@@ -24,9 +24,13 @@ interface ExamRow {
 }
 
 export const ExamsPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const role = user?.role || "student";
-  const canManage = role === "hod" || role === "professor";
+  const hasPerms = Array.isArray(user?.permissions);
+  const canCreateExam = hasPerms ? hasPermission("exams.create") : role === "hod" || role === "professor" || role === "super_admin";
+  const canEditExam = hasPerms ? hasPermission("exams.edit") : role === "hod" || role === "professor" || role === "super_admin";
+  const canDeleteExam = hasPerms ? hasPermission("exams.delete") : role === "hod" || role === "professor" || role === "super_admin";
+  const canEvaluateExam = hasPerms ? hasPermission("exams.evaluate") : role === "hod" || role === "professor" || role === "super_admin";
 
   const { data, loading, error: loadError, refetch } = useQuery(EXAMS_QUERY, {
     fetchPolicy: "network-only",
@@ -99,7 +103,7 @@ export const ExamsPage: React.FC = () => {
                 : "Create, publish, evaluate short-answer responses, and release student results."}
             </p>
           </div>
-          {canManage && (
+          {canCreateExam && (
             <Link className="btn btn-primary" to="/exams/new">
               Create Examination
             </Link>
@@ -206,19 +210,19 @@ export const ExamsPage: React.FC = () => {
                           </Link>
                         ) : (
                           <>
-                            <Link className="btn btn-sm btn-primary" to={`/exams/${e.id}/evaluate`}>
+                            {canEvaluateExam && <Link className="btn btn-sm btn-primary" to={`/exams/${e.id}/evaluate`}>
                               Evaluate
-                            </Link>
-                            <Link className="btn btn-sm" to={`/exams/${e.id}/edit`}>
+                            </Link>}
+                            {canEditExam && <Link className="btn btn-sm" to={`/exams/${e.id}/edit`}>
                               Edit
-                            </Link>
-                            <button
+                            </Link>}
+                            {canDeleteExam && <button
                               type="button"
                               className="btn btn-sm btn-subtle-danger"
                               onClick={() => openDeleteDialog(e)}
                             >
                               Delete
-                            </button>
+                            </button>}
                           </>
                         )}
                       </div>

@@ -1,6 +1,7 @@
 // CampusDesk Academic ERP — Prisma MySQL Schema
 // Migrated from campusdesk-demo/backend/migrations/001_initial_erp_schema.sql
-// with explicit DECIMAL(12,2) monetary columns, UTC timestamps, and audit trail.
+// with explicit DECIMAL(12,2) monetary columns, UTC timestamps, audit trail,
+// and database-driven Super Admin UserType & Permission RBAC.
 
 generator client {
   provider = "prisma-client-js"
@@ -12,9 +13,11 @@ datasource db {
 }
 
 enum UserRole {
+  super_admin
   hod
   professor
   student
+  custom
 }
 
 enum ProfileStatus {
@@ -48,8 +51,23 @@ enum RegistrationStatus {
 }
 
 enum SubmissionStatus {
+  NotStarted
+  InProgress
   Submitted
+  UnderReview
   Graded
+  LateSubmission
+}
+
+enum MaterialKind {
+  pdf
+  image
+}
+
+enum MaterialReadingStatus {
+  NotStarted
+  InProgress
+  Completed
 }
 
 enum FeeStatus {
@@ -75,6 +93,60 @@ enum ExamAttemptStatus {
   Evaluated
 }
 
+model UserType {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique @db.VarChar(64)
+  name         String   @unique @db.VarChar(120)
+  description  String   @default("") @db.VarChar(500)
+  baseRole     UserRole @default(custom) @map("base_role")
+  isSystem     Boolean  @default(false) @map("is_system")
+  isSuperAdmin Boolean  @default(false) @map("is_super_admin")
+  isActive     Boolean  @default(true) @map("is_active")
+  displayOrder Int      @default(100) @map("display_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  users       User[]
+  permissions UserTypePermission[]
+
+  @@index([displayOrder], map: "idx_user_types_order")
+  @@map("user_types")
+}
+
+model Permission {
+  id            Int      @id @default(autoincrement())
+  permissionKey String   @unique @map("permission_key") @db.VarChar(96)
+  module        String   @db.VarChar(64)
+  moduleLabel   String   @map("module_label") @db.VarChar(100)
+  feature       String   @db.VarChar(120)
+  description   String   @default("") @db.VarChar(400)
+  displayOrder  Int      @default(0) @map("display_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  userTypePermissions UserTypePermission[]
+
+  @@index([module, displayOrder], map: "idx_permissions_module_order")
+  @@map("permissions")
+}
+
+model UserTypePermission {
+  id           Int      @id @default(autoincrement())
+  userTypeId   Int      @map("user_type_id")
+  permissionId Int      @map("permission_id")
+  isEnabled    Boolean  @default(false) @map("is_enabled")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  userType   UserType   @relation(fields: [userTypeId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userTypeId, permissionId], map: "uq_user_type_permission")
+  @@index([userTypeId, isEnabled], map: "idx_utp_type_enabled")
+  @@map("user_type_permissions")
+}
+
 model Department {
   id        Int      @id @default(autoincrement())
   code      String   @unique @db.VarChar(32)
@@ -94,12 +166,14 @@ model User {
   email        String    @unique @db.VarChar(160)
   passwordHash String    @map("password_hash") @db.VarChar(255)
   role         UserRole
+  userTypeId   Int?      @map("user_type_id")
   fullName     String    @map("full_name") @db.VarChar(120)
   departmentId Int?      @map("department_id")
   isActive     Boolean   @default(true) @map("is_active")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
+  userType                  UserType?                @relation(fields: [userTypeId], references: [id], onDelete: SetNull)
   department                Department?              @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   sessions                  UserSession[]
   studentProfile            StudentProfile?          @relation("StudentProfileOwner")
@@ -120,9 +194,13 @@ model User {
   examAssignments           ExamAssignment[]         @relation("StudentExamAssignments")
   examAttempts              ExamAttempt[]            @relation("StudentExamAttempts")
   evaluatedAttempts         ExamAttempt[]            @relation("AttemptEvaluator")
+  uploadedCourseMaterials   CourseMaterial[]         @relation("CourseMaterialUploader")
+  materialProgress          CourseMaterialProgress[] @relation("StudentMaterialProgress")
+  materialPageReads         CourseMaterialPageRead[] @relation("StudentMaterialPageReads")
   auditLogs                 AuditLog[]               @relation("AuditActor")
 
   @@index([role], map: "idx_users_role")
+  @@index([userTypeId], map: "idx_users_user_type")
   @@map("users")
 }
 
@@ -224,6 +302,7 @@ model Course {
   professor     User                 @relation("CourseProfessor", fields: [professorId], references: [id], onDelete: Restrict)
   registrations CourseRegistration[]
   activities    CourseActivity[]
+  materials     CourseMaterial[]
   examinations  Examination[]
 
   @@index([professorId], map: "idx_courses_professor")
@@ -254,8 +333,13 @@ model CourseActivity {
   instructions  String   @default("") @db.Text
   questionsJson Json     @map("questions_json")
   maxMarks      Decimal  @default(10.00) @map("max_marks") @db.Decimal(8, 2)
-  deadline      String   @default("") @db.VarChar(60)
-  isPublished   Boolean  @default(true) @map("is_published")
+  contentMarkdown      String   @default("") @map("content_markdown") @db.Text
+  attachmentFileName   String?  @map("attachment_file_name") @db.VarChar(255)
+  attachmentStoredPath String?  @map("attachment_stored_path") @db.VarChar(255)
+  attachmentSizeBytes  Int?     @map("attachment_size_bytes")
+  attachmentMimeType   String?  @map("attachment_mime_type") @db.VarChar(100)
+  deadline             String   @default("") @db.VarChar(60)
+  isPublished          Boolean  @default(true) @map("is_published")
   createdBy     Int      @map("created_by")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -272,8 +356,14 @@ model ActivitySubmission {
   id           Int              @id @default(autoincrement())
   activityId   Int              @map("activity_id")
   studentId    Int              @map("student_id")
-  answersJson  Json             @map("answers_json")
-  status       SubmissionStatus @default(Submitted)
+  answersJson          Json             @map("answers_json")
+  writtenResponse      String           @default("") @map("written_response") @db.Text
+  submissionFileName   String?          @map("submission_file_name") @db.VarChar(255)
+  submissionStoredPath String?          @map("submission_stored_path") @db.VarChar(255)
+  submissionSizeBytes  Int?             @map("submission_size_bytes")
+  submissionMimeType   String?          @map("submission_mime_type") @db.VarChar(100)
+  isLate               Boolean          @default(false) @map("is_late")
+  status               SubmissionStatus @default(Submitted)
   marksAwarded Decimal?         @map("marks_awarded") @db.Decimal(8, 2)
   feedback     String           @default("") @db.Text
   submittedAt  DateTime         @default(now()) @map("submitted_at")
@@ -458,4 +548,67 @@ model AuditLog {
   @@index([entity, entityId], map: "idx_audit_entity")
   @@index([createdAt], map: "idx_audit_created")
   @@map("audit_logs")
+}
+
+
+model CourseMaterial {
+  id            Int          @id @default(autoincrement())
+  courseId      Int          @map("course_id")
+  uploadedBy    Int          @map("uploaded_by")
+  title         String       @db.VarChar(200)
+  description   String       @default("") @db.Text
+  kind          MaterialKind @default(pdf)
+  fileName      String       @map("file_name") @db.VarChar(255)
+  storedPath    String       @map("stored_path") @db.VarChar(255)
+  mimeType      String       @default("application/pdf") @map("mime_type") @db.VarChar(100)
+  fileSizeBytes Int          @default(0) @map("file_size_bytes")
+  totalPages    Int          @default(1) @map("total_pages")
+  isPublished   Boolean      @default(true) @map("is_published")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  course    Course                   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  uploader  User                     @relation("CourseMaterialUploader", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  progress  CourseMaterialProgress[]
+  pageReads CourseMaterialPageRead[]
+
+  @@index([courseId, isPublished], map: "idx_course_materials_course_pub")
+  @@map("course_materials")
+}
+
+model CourseMaterialProgress {
+  id              Int                   @id @default(autoincrement())
+  materialId      Int                   @map("material_id")
+  studentId       Int                   @map("student_id")
+  totalPages      Int                   @default(1) @map("total_pages")
+  pagesReadCount  Int                   @default(0) @map("pages_read_count")
+  lastPageViewed  Int                   @default(1) @map("last_page_viewed")
+  progressPercent Int                   @default(0) @map("progress_percent")
+  status          MaterialReadingStatus @default(NotStarted)
+  firstOpenedAt   DateTime              @default(now()) @map("first_opened_at")
+  lastViewedAt    DateTime              @default(now()) @map("last_viewed_at")
+  completedAt     DateTime?             @map("completed_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+
+  material CourseMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  student  User           @relation("StudentMaterialProgress", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, studentId], map: "uq_material_progress_student")
+  @@index([studentId], map: "idx_material_progress_student")
+  @@map("course_material_progress")
+}
+
+model CourseMaterialPageRead {
+  id         Int      @id @default(autoincrement())
+  materialId Int      @map("material_id")
+  studentId  Int      @map("student_id")
+  pageNumber Int      @map("page_number")
+  viewedAt   DateTime @default(now()) @map("viewed_at")
+
+  material CourseMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  student  User           @relation("StudentMaterialPageReads", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, studentId, pageNumber], map: "uq_material_page_read")
+  @@index([materialId, studentId], map: "idx_material_page_read_lookup")
+  @@map("course_material_page_reads")
 }

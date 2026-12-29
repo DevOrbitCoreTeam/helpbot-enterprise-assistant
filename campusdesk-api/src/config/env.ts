@@ -20,8 +20,12 @@ export interface AppConfig {
   helpbotPublicBridgeUrl: string;
   libraryUploadsDir: string;
   profilePhotosDir: string;
+  courseMaterialsDir: string;
+  assignmentsDir: string;
   maxPdfMb: number;
   maxProfilePhotoMb: number;
+  maxMaterialMb: number;
+  maxAssignmentPdfMb: number;
   loginRateLimitMax: number;
   loginRateLimitWindowMs: number;
 }
@@ -86,8 +90,26 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
           "profile_photos"
         )
     ),
+    courseMaterialsDir: path.resolve(
+      overrides.courseMaterialsDir ??
+        process.env.COURSE_MATERIALS_DIR ??
+        path.join(
+          overrides.libraryUploadsDir ?? process.env.LIBRARY_UPLOADS_DIR ?? "./data/library_pdfs",
+          "course_materials"
+        )
+    ),
+    assignmentsDir: path.resolve(
+      overrides.assignmentsDir ??
+        process.env.ASSIGNMENTS_DIR ??
+        path.join(
+          overrides.libraryUploadsDir ?? process.env.LIBRARY_UPLOADS_DIR ?? "./data/library_pdfs",
+          "assignments"
+        )
+    ),
     maxPdfMb: overrides.maxPdfMb ?? Number(process.env.MAX_PDF_MB ?? 10),
     maxProfilePhotoMb: overrides.maxProfilePhotoMb ?? Number(process.env.MAX_PROFILE_PHOTO_MB ?? 5),
+    maxMaterialMb: overrides.maxMaterialMb ?? Number(process.env.MAX_MATERIAL_MB ?? 25),
+    maxAssignmentPdfMb: overrides.maxAssignmentPdfMb ?? Number(process.env.MAX_ASSIGNMENT_PDF_MB ?? 15),
     loginRateLimitMax: overrides.loginRateLimitMax ?? Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
     loginRateLimitWindowMs:
       overrides.loginRateLimitWindowMs ?? Number(process.env.LOGIN_RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),

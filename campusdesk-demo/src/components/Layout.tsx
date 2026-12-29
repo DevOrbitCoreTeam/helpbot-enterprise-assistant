@@ -8,13 +8,16 @@ import {
   loadReadNotificationIds,
   markNotificationRead,
 } from "../services/notificationState";
+import { isSuperAdminSubject, userHasPermission } from "../utils/permissions";
 
 interface NavItem {
   path: string;
   moduleId: string;
   pageTitle: string;
   navSubtitle: string;
-  roles: Array<"hod" | "professor" | "student">;
+  requiredPermission: string;
+  superAdminOnly?: boolean;
+  legacyRoles?: Array<"super_admin" | "hod" | "professor" | "student" | "custom">;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -23,56 +26,73 @@ const NAV_ITEMS: NavItem[] = [
     moduleId: "dashboard",
     pageTitle: "Dashboard",
     navSubtitle: "Overview & Activity",
-    roles: ["hod", "professor", "student"],
+    requiredPermission: "dashboard.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
   {
     path: "/profile",
     moduleId: "profile",
     pageTitle: "My Profile",
     navSubtitle: "Identity & Verification",
-    roles: ["hod", "professor", "student"],
+    requiredPermission: "profile.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
   {
     path: "/users",
     moduleId: "user-management",
     pageTitle: "User Management",
-    navSubtitle: "Students & Faculty",
-    roles: ["hod"],
+    navSubtitle: "Accounts & User Types",
+    requiredPermission: "users.view",
+    legacyRoles: ["super_admin", "hod"],
+  },
+  {
+    path: "/access-control",
+    moduleId: "access-control",
+    pageTitle: "Access Control",
+    navSubtitle: "Permission Matrix",
+    requiredPermission: "access_control.manage",
+    superAdminOnly: true,
+    legacyRoles: ["super_admin"],
   },
   {
     path: "/approvals",
     moduleId: "profile-approvals",
     pageTitle: "Profile Approvals",
     navSubtitle: "Review & Lock Control",
-    roles: ["hod"],
+    requiredPermission: "approvals.view",
+    legacyRoles: ["super_admin", "hod"],
   },
   {
     path: "/courses",
     moduleId: "courses",
     pageTitle: "Courses",
     navSubtitle: "Catalog & Activities",
-    roles: ["hod", "professor", "student"],
+    requiredPermission: "courses.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
   {
     path: "/library",
     moduleId: "library",
     pageTitle: "Academic Library",
     navSubtitle: "PDF Books & Guides",
-    roles: ["hod", "professor", "student"],
+    requiredPermission: "library.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
   {
     path: "/fees",
     moduleId: "fees",
     pageTitle: "Fee Information",
     navSubtitle: "Billing & Demo Pay",
-    roles: ["hod", "professor", "student"],
+    requiredPermission: "fees.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
   {
     path: "/exams",
     moduleId: "exams",
     pageTitle: "Online Exams",
     navSubtitle: "Assessments & Results",
-    roles: ["hod", "professor", "student"],
+    requiredPermission: "exams.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
 ];
 
@@ -83,6 +103,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname === "/users/new") return "Create User Account";
   if (/^\/users\/[^/]+\/edit$/.test(pathname)) return "Edit User Account";
   if (pathname === "/users") return "User Management";
+  if (pathname === "/access-control") return "Access Control";
   if (pathname === "/approvals") return "Profile Approvals";
   if (pathname === "/courses/new") return "Create Course";
   if (/^\/courses\/[^/]+\/edit$/.test(pathname)) return "Edit Course";
@@ -129,6 +150,14 @@ function renderNavIcon(moduleId: string): React.ReactNode {
         <circle cx="9" cy="7" r="4" />
         <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
         <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    );
+  }
+  if (moduleId === "access-control") {
+    return (
+      <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        <path d="M9 12l2 2 4-4" />
       </svg>
     );
   }
@@ -193,9 +222,15 @@ export const Layout: React.FC = () => {
   );
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
 
+  const canViewNotifications = user
+    ? Array.isArray(user.permissions)
+      ? userHasPermission(user, "dashboard.notifications")
+      : true
+    : false;
+
   const { data: notifData, refetch: refetchNotifications } = useQuery<{
     notifications: NotificationItem[];
-  }>(NOTIFICATIONS_QUERY, { skip: !user });
+  }>(NOTIFICATIONS_QUERY, { skip: !user || !canViewNotifications });
 
   useEffect(() => {
     setReadIds(loadReadNotificationIds(user?.id));
@@ -243,17 +278,35 @@ export const Layout: React.FC = () => {
 
   if (!user) return null;
 
+  const isSuperAdmin = isSuperAdminSubject(user);
   const roleLabel =
-    user.role === "hod" ? "HOD" : user.role === "professor" ? "Professor" : "Student";
+    user.userTypeName ||
+    (user.role === "super_admin"
+      ? "Super Admin"
+      : user.role === "hod"
+      ? "HOD"
+      : user.role === "professor"
+      ? "Professor"
+      : user.role === "student"
+      ? "Student"
+      : "Custom");
 
-  const visibleNavItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (item.superAdminOnly && !isSuperAdmin) return false;
+    if (isSuperAdmin) return true;
+    if (Array.isArray(user.permissions)) {
+      return userHasPermission(user, item.requiredPermission);
+    }
+    return item.legacyRoles ? item.legacyRoles.includes(user.role) : false;
+  });
+
   const notifications = notifData?.notifications ?? [];
   const unreadNotifications = notifications.filter((n) => !readIds.has(n.id));
 
   const toggleNotifications = () => {
     const next = !showNotifications;
     setShowNotifications(next);
-    if (next) {
+    if (next && canViewNotifications) {
       refetchNotifications().catch(() => {});
     }
   };
@@ -362,58 +415,60 @@ export const Layout: React.FC = () => {
 
           <div ref={headerControlsRef} className="header-controls">
             {/* Notifications Menu */}
-            <div className="header-menu-anchor">
-              <button
-                type="button"
-                className="header-icon-btn"
-                aria-label="Toggle notifications"
-                aria-expanded={showNotifications}
-                onClick={toggleNotifications}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                </svg>
-                {unreadNotifications.length > 0 && (
-                  <span className="notif-count">{unreadNotifications.length}</span>
-                )}
-              </button>
-
-              {showNotifications && (
-                <div className="header-popover" role="region" aria-label="Notifications">
-                  <div className="popover-header">
-                    <span>Notifications</span>
-                    <span className="erp-badge erp-badge-neutral">
-                      {unreadNotifications.length}
-                    </span>
-                  </div>
-
-                  {unreadNotifications.length === 0 ? (
-                    <div className="popover-empty">
-                      You&apos;re all caught up. No pending alerts.
-                    </div>
-                  ) : (
-                    <ul className="popover-list">
-                      {unreadNotifications.map((n) => (
-                        <li key={n.id}>
-                          <button
-                            type="button"
-                            className="notif-item-btn"
-                            onClick={() => goToNotification(n)}
-                          >
-                            <span className="notif-item-top">
-                              <span className={`notif-dot ${n.severity}`} />
-                              <span>{n.title}</span>
-                            </span>
-                            {n.detail && <span className="notif-item-detail">{n.detail}</span>}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+            {canViewNotifications && (
+              <div className="header-menu-anchor">
+                <button
+                  type="button"
+                  className="header-icon-btn"
+                  aria-label="Toggle notifications"
+                  aria-expanded={showNotifications}
+                  onClick={toggleNotifications}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                  </svg>
+                  {unreadNotifications.length > 0 && (
+                    <span className="notif-count">{unreadNotifications.length}</span>
                   )}
-                </div>
-              )}
-            </div>
+                </button>
+
+                {showNotifications && (
+                  <div className="header-popover" role="region" aria-label="Notifications">
+                    <div className="popover-header">
+                      <span>Notifications</span>
+                      <span className="erp-badge erp-badge-neutral">
+                        {unreadNotifications.length}
+                      </span>
+                    </div>
+
+                    {unreadNotifications.length === 0 ? (
+                      <div className="popover-empty">
+                        You&apos;re all caught up. No pending alerts.
+                      </div>
+                    ) : (
+                      <ul className="popover-list">
+                        {unreadNotifications.map((n) => (
+                          <li key={n.id}>
+                            <button
+                              type="button"
+                              className="notif-item-btn"
+                              onClick={() => goToNotification(n)}
+                            >
+                              <span className="notif-item-top">
+                                <span className={`notif-dot ${n.severity}`} />
+                                <span>{n.title}</span>
+                              </span>
+                              {n.detail && <span className="notif-item-detail">{n.detail}</span>}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <NavLink className="header-icon-btn settings-gear-btn" to="/settings/general" aria-label="Settings" title="Settings">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

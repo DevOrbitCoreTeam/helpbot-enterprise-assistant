@@ -654,3 +654,81 @@
     align-items: flex-start;
   }
 }
+
+/* Interactive Departments KPI card (Super Admin) & Department CRUD Modal */
+.lms-kpi-card-interactive {
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  font: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.lms-kpi-card-interactive:hover {
+  border-color: var(--erp-accent, #f15a22);
+  box-shadow: 0 6px 18px rgba(241, 90, 34, 0.1);
+  transform: translateY(-1px);
+}
+
+.lms-kpi-card-interactive:focus-visible {
+  outline: 2px solid var(--erp-accent, #f15a22);
+  outline-offset: 2px;
+}
+
+.lms-kpi-card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.lms-kpi-action-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--erp-accent, #f15a22);
+  background: rgba(241, 90, 34, 0.1);
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+}
+
+.lms-dept-modal {
+  width: min(820px, 95vw);
+  max-height: 88vh;
+}
+
+.lms-dept-create-form {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) minmax(200px, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+  padding: 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  background: var(--erp-surface-subtle, #f8fafc);
+}
+
+.lms-dept-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 38px;
+  white-space: nowrap;
+}
+
+.lms-dept-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+@media (max-width: 680px) {
+  .lms-dept-create-form {
+    grid-template-columns: 1fr;
+  }
+}

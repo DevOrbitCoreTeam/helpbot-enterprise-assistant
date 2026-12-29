@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Eye,
   GraduationCap,
+  Pencil,
   Search,
   Users,
 } from "lucide-react";
@@ -17,7 +18,8 @@ import {
   DEPARTMENT_PROFESSORS_QUERY,
   PROFESSOR_ACADEMIC_OVERVIEW_QUERY,
 } from "../graphql/operations";
-import { TableSkeleton } from "./Skeletons";
+import { DepartmentManagementModal } from "./DepartmentManagementModal";
+import { AcademicHierarchyOverviewSkeleton, TableSkeleton } from "./Skeletons";
 import { StudentAcademicAnalysisModal } from "./StudentAcademicAnalysisModal";
 
 interface AcademicHierarchyExplorerProps {
@@ -67,6 +69,7 @@ export const AcademicHierarchyExplorer: React.FC<AcademicHierarchyExplorerProps>
     professorId?: number | null;
     courseId?: number | null;
   } | null>(null);
+  const [showDepartmentModal, setShowDepartmentModal] = useState(false);
 
   // Determine current hierarchy level
   const currentLevel: 1 | 2 | 3 =
@@ -83,6 +86,7 @@ export const AcademicHierarchyExplorer: React.FC<AcademicHierarchyExplorerProps>
     data: overviewData,
     loading: overviewLoading,
     error: overviewError,
+    refetch: refetchOverview,
   } = useQuery(ACADEMIC_HIERARCHY_OVERVIEW_QUERY, {
     skip: currentLevel !== 1,
     fetchPolicy: "cache-and-network",
@@ -213,16 +217,8 @@ export const AcademicHierarchyExplorer: React.FC<AcademicHierarchyExplorerProps>
           )}
 
           {overviewLoading && !overview ? (
-            <TableSkeleton
-              ariaLabel="Loading academic hierarchy overview"
-              rows={4}
-              columns={[
-                { label: "HOD", kind: "two-line" },
-                { label: "Department", kind: "text" },
-                { label: "Professors", kind: "numeric" },
-                { label: "Courses", kind: "numeric" },
-                { label: "Students", kind: "numeric" },
-              ]}
+            <AcademicHierarchyOverviewSkeleton
+              showDepartmentActionHint={effectiveScope === "super_admin"}
             />
           ) : overview ? (
             <>
@@ -233,12 +229,32 @@ export const AcademicHierarchyExplorer: React.FC<AcademicHierarchyExplorerProps>
                   </div>
                   <div className="lms-kpi-value">{overview.kpis.totalHods}</div>
                 </div>
-                <div className="lms-kpi-card">
-                  <div className="lms-kpi-label">
-                    <Building2 size={15} /> Departments
+                {effectiveScope === "super_admin" ? (
+                  <button
+                    type="button"
+                    className="lms-kpi-card lms-kpi-card-interactive"
+                    onClick={() => setShowDepartmentModal(true)}
+                    aria-label={`Manage Departments (${overview.kpis.totalDepartments})`}
+                    title="Click to add, edit, or delete departments"
+                  >
+                    <div className="lms-kpi-card-header-row">
+                      <span className="lms-kpi-label">
+                        <Building2 size={15} /> Departments
+                      </span>
+                      <span className="lms-kpi-action-hint">
+                        <Pencil size={11} /> Manage
+                      </span>
+                    </div>
+                    <div className="lms-kpi-value">{overview.kpis.totalDepartments}</div>
+                  </button>
+                ) : (
+                  <div className="lms-kpi-card">
+                    <div className="lms-kpi-label">
+                      <Building2 size={15} /> Departments
+                    </div>
+                    <div className="lms-kpi-value">{overview.kpis.totalDepartments}</div>
                   </div>
-                  <div className="lms-kpi-value">{overview.kpis.totalDepartments}</div>
-                </div>
+                )}
                 <div className="lms-kpi-card">
                   <div className="lms-kpi-label">
                     <GraduationCap size={15} /> Professors
@@ -713,6 +729,16 @@ export const AcademicHierarchyExplorer: React.FC<AcademicHierarchyExplorerProps>
         courseId={analysisTarget?.courseId ?? null}
         onClose={() => setAnalysisTarget(null)}
       />
+
+      {effectiveScope === "super_admin" && (
+        <DepartmentManagementModal
+          open={showDepartmentModal}
+          onClose={() => setShowDepartmentModal(false)}
+          onChanged={() => {
+            void refetchOverview();
+          }}
+        />
+      )}
     </div>
   );
 };

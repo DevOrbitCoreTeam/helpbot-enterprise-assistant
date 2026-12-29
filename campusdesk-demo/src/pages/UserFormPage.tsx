@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import {
+  CreateDepartmentModal,
+  type CreatedDepartment,
+} from "../components/CreateDepartmentModal";
+import {
   CreateUserTypeModal,
   type CreatedUserType,
 } from "../components/CreateUserTypeModal";
@@ -17,6 +21,7 @@ import {
 } from "../graphql/operations";
 
 const CREATE_NEW_TYPE_SENTINEL = "__create_new_user_type__";
+const CREATE_NEW_DEPARTMENT_SENTINEL = "__create_new_department__";
 
 interface UserTypeOption {
   id: number;
@@ -38,7 +43,7 @@ export const UserFormPage: React.FC = () => {
   const canManageTypes = isSuperAdmin && hasPermission("users.manage_types");
   const canResetPassword = hasPermission("users.reset_password");
 
-  const { data: deptData } = useQuery(DEPARTMENTS_QUERY);
+  const { data: deptData, refetch: refetchDepartments } = useQuery(DEPARTMENTS_QUERY);
   const { data: typesData, refetch: refetchUserTypes } = useQuery<{
     userTypes: UserTypeOption[];
   }>(USER_TYPES_QUERY);
@@ -59,6 +64,7 @@ export const UserFormPage: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [showCreateTypeModal, setShowCreateTypeModal] = useState(false);
+  const [showCreateDepartmentModal, setShowCreateDepartmentModal] = useState(false);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -117,6 +123,25 @@ export const UserFormPage: React.FC = () => {
   }, [userData]);
 
   const saving = creating || updating;
+
+  const handleDepartmentChange = (value: string) => {
+    if (value === CREATE_NEW_DEPARTMENT_SENTINEL) {
+      setShowCreateDepartmentModal(true);
+      return;
+    }
+    setForm((prev) => ({ ...prev, departmentId: value }));
+  };
+
+  const handleDepartmentCreated = async (created: CreatedDepartment) => {
+    setShowCreateDepartmentModal(false);
+    setSuccessMsg(`Department "${created.code} — ${created.name}" created and selected.`);
+    try {
+      await refetchDepartments();
+    } catch {
+      // ignore refetch errors; Apollo mutation refetchQueries also refreshes cache
+    }
+    setForm((prev) => ({ ...prev, departmentId: created.id }));
+  };
 
   const handleUserTypeChange = (value: string) => {
     if (value === CREATE_NEW_TYPE_SENTINEL) {
@@ -276,10 +301,14 @@ export const UserFormPage: React.FC = () => {
               <span className="erp-field-label">Department</span>
               <select
                 className="erp-select"
+                aria-label="Department"
                 value={form.departmentId}
-                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
               >
                 <option value="">Unassigned</option>
+                {isSuperAdmin && (
+                  <option value={CREATE_NEW_DEPARTMENT_SENTINEL}>+ Add New Department</option>
+                )}
                 {departments.map((d: { id: number; code: string; name: string }) => (
                   <option key={d.id} value={d.id}>
                     {d.code} — {d.name}
@@ -381,6 +410,12 @@ export const UserFormPage: React.FC = () => {
         open={showCreateTypeModal}
         onClose={() => setShowCreateTypeModal(false)}
         onCreated={handleUserTypeCreated}
+      />
+
+      <CreateDepartmentModal
+        open={showCreateDepartmentModal}
+        onClose={() => setShowCreateDepartmentModal(false)}
+        onCreated={handleDepartmentCreated}
       />
     </div>
   );

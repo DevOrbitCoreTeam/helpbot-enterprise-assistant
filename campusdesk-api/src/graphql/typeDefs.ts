@@ -63,6 +63,10 @@ export const typeDefs = `#graphql
     id: Int!
     code: String!
     name: String!
+    userCount: Int!
+    courseCount: Int!
+    libraryBookCount: Int!
+    createdAt: String!
   }
 
   type UserType {
@@ -622,6 +626,16 @@ export const typeDefs = `#graphql
     examId: Int!
   }
 
+  input DepartmentCreateInput {
+    code: String!
+    name: String!
+  }
+
+  input DepartmentUpdateInput {
+    code: String
+    name: String
+  }
+
   input UserTypeCreateInput {
     name: String!
     description: String
@@ -1070,6 +1084,10 @@ export const typeDefs = `#graphql
   type Mutation {
     login(identifier: String!, password: String!): AuthPayload!
     logout: LogoutPayload!
+
+    createDepartment(input: DepartmentCreateInput!): Department!
+    updateDepartment(id: Int!, input: DepartmentUpdateInput!): Department!
+    deleteDepartment(id: Int!): DeletePayload!
 
     createUserType(input: UserTypeCreateInput!): UserType!
     updateAccessControlMatrix(input: PermissionMatrixUpdateInput!): AccessControlMatrix!

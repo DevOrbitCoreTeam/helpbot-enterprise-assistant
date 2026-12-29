@@ -15,6 +15,7 @@ export interface AuthenticatedUser {
   username: string;
   email: string;
   role: UserRole;
+  baseRole?: UserRole;
   userTypeId: number | null;
   userTypeCode: string;
   userTypeName: string;
@@ -53,6 +54,7 @@ export function resolveUserPermissionsAndType(user: {
     id: number;
     code: string;
     name: string;
+    baseRole?: UserRole;
     isSuperAdmin: boolean;
     permissions?: Array<{
       isEnabled: boolean;
@@ -63,6 +65,7 @@ export function resolveUserPermissionsAndType(user: {
   userTypeId: number | null;
   userTypeCode: string;
   userTypeName: string;
+  baseRole: UserRole;
   isSuperAdmin: boolean;
   permissions: string[];
 } {
@@ -71,12 +74,14 @@ export function resolveUserPermissionsAndType(user: {
   const userTypeCode = user.userType?.code ?? user.role;
   const userTypeName =
     user.userType?.name ?? SYSTEM_TYPE_DISPLAY_NAMES[user.role] ?? "User";
+  const baseRole: UserRole = isSuperAdmin ? "super_admin" : (user.userType?.baseRole ?? user.role);
 
   if (isSuperAdmin) {
     return {
       userTypeId,
       userTypeCode,
       userTypeName,
+      baseRole,
       isSuperAdmin: true,
       permissions: [...ALL_PERMISSION_KEYS],
     };
@@ -90,6 +95,7 @@ export function resolveUserPermissionsAndType(user: {
       userTypeId,
       userTypeCode,
       userTypeName,
+      baseRole,
       isSuperAdmin: false,
       permissions: enabled,
     };
@@ -101,6 +107,7 @@ export function resolveUserPermissionsAndType(user: {
       userTypeId,
       userTypeCode,
       userTypeName,
+      baseRole,
       isSuperAdmin: false,
       permissions: [...DEFAULT_SYSTEM_PERMISSIONS[user.role]],
     };
@@ -251,6 +258,7 @@ export async function resolveUserFromRequest(
     userTypeId: resolved.userTypeId,
     userTypeCode: resolved.userTypeCode,
     userTypeName: resolved.userTypeName,
+    baseRole: resolved.baseRole,
     isSuperAdmin: resolved.isSuperAdmin,
     permissions: resolved.permissions,
     fullName: session.user.fullName,

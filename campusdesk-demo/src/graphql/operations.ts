@@ -7,6 +7,7 @@ export const ME_QUERY = gql`
       username
       email
       role
+      baseRole
       userTypeId
       userTypeCode
       userTypeName
@@ -31,6 +32,7 @@ export const LOGIN_MUTATION = gql`
         username
         email
         role
+        baseRole
         userTypeId
         userTypeCode
         userTypeName
@@ -454,6 +456,9 @@ export const COURSE_DETAIL_QUERY = gql`
         courseId
         title
         instructions
+        contentMarkdown
+        attachmentFileName
+        attachmentSizeBytes
         questions
         maxMarks
         deadline
@@ -462,6 +467,10 @@ export const COURSE_DETAIL_QUERY = gql`
         mySubmission {
           id
           answers
+          writtenResponse
+          submissionFileName
+          submissionSizeBytes
+          isLate
           status
           marksAwarded
           feedback
@@ -474,6 +483,10 @@ export const COURSE_DETAIL_QUERY = gql`
           studentName
           studentCode
           answers
+          writtenResponse
+          submissionFileName
+          submissionSizeBytes
+          isLate
           status
           marksAwarded
           feedback
@@ -546,8 +559,8 @@ export const SUBMIT_ACTIVITY_MUTATION = gql`
 `;
 
 export const GRADE_SUBMISSION_MUTATION = gql`
-  mutation GradeSubmission($submissionId: Int!, $marksAwarded: Float!, $feedback: String) {
-    gradeSubmission(submissionId: $submissionId, marksAwarded: $marksAwarded, feedback: $feedback) {
+  mutation GradeSubmission($submissionId: Int!, $marksAwarded: Float!, $feedback: String, $status: String) {
+    gradeSubmission(submissionId: $submissionId, marksAwarded: $marksAwarded, feedback: $feedback, status: $status) {
       id
       status
       marksAwarded
@@ -954,6 +967,282 @@ export const UPDATE_ACCESS_CONTROL_MATRIX_MUTATION = gql`
         permissionKey
         isEnabled
       }
+    }
+  }
+`;
+
+
+export const UPDATE_ACTIVITY_MUTATION = gql`
+  mutation UpdateActivity($activityId: Int!, $input: ActivityUpdateInput!) {
+    updateActivity(activityId: $activityId, input: $input) {
+      id
+      title
+      isPublished
+    }
+  }
+`;
+
+export const ACADEMIC_HIERARCHY_OVERVIEW_QUERY = gql`
+  query AcademicHierarchyOverview {
+    academicHierarchyOverview {
+      scope
+      kpis {
+        totalHods
+        totalDepartments
+        totalProfessors
+        totalCourses
+        totalStudents
+      }
+      hods {
+        hodId
+        hodName
+        hodEmail
+        hodUsername
+        photoUrl
+        departmentId
+        departmentName
+        departmentCode
+        professorCount
+        courseCount
+        studentCount
+      }
+    }
+  }
+`;
+
+export const DEPARTMENT_PROFESSORS_QUERY = gql`
+  query DepartmentProfessors($departmentId: Int) {
+    departmentProfessors(departmentId: $departmentId) {
+      department {
+        id
+        code
+        name
+      }
+      hodName
+      hodEmail
+      professors {
+        professorId
+        fullName
+        email
+        professorCode
+        designation
+        photoUrl
+        departmentId
+        departmentName
+        subjectCount
+        subjectCodes
+        enrolledStudentCount
+        materialCount
+        assignmentCount
+        examCount
+      }
+    }
+  }
+`;
+
+export const PROFESSOR_ACADEMIC_OVERVIEW_QUERY = gql`
+  query ProfessorAcademicOverview(
+    $professorId: Int
+    $courseId: Int
+    $search: String
+    $page: Int
+    $pageSize: Int
+  ) {
+    professorAcademicOverview(
+      professorId: $professorId
+      courseId: $courseId
+      search: $search
+      page: $page
+      pageSize: $pageSize
+    ) {
+      professor {
+        professorId
+        fullName
+        email
+        professorCode
+        designation
+        photoUrl
+        departmentId
+        departmentName
+        departmentCode
+      }
+      uniqueStudentCount
+      subjects {
+        courseId
+        code
+        name
+        academicYear
+        enrolledCount
+        materialCount
+        assignmentCount
+        examCount
+        assignmentCompletionPercent
+      }
+      students {
+        studentId
+        studentName
+        studentCode
+        studentEmail
+        photoUrl
+        departmentName
+        program
+        academicYear
+        courseId
+        courseCode
+        courseName
+        notesProgressPercent
+        completedAssignments
+        totalAssignments
+        assignmentCompletionPercent
+        completedExams
+        totalExams
+        examCompletionPercent
+        overallProgressPercent
+      }
+      totalStudentRows
+      page
+      pageSize
+    }
+  }
+`;
+
+export const STUDENT_ACADEMIC_ANALYSIS_QUERY = gql`
+  query StudentAcademicAnalysis($studentId: Int!, $professorId: Int, $courseId: Int) {
+    studentAcademicAnalysis(
+      studentId: $studentId
+      professorId: $professorId
+      courseId: $courseId
+    ) {
+      student {
+        studentId
+        fullName
+        studentCode
+        email
+        photoUrl
+        departmentName
+        program
+        academicYear
+        selectedSubject
+        professorName
+      }
+      materials {
+        materialId
+        courseId
+        courseCode
+        title
+        kind
+        uploadDate
+        totalPages
+        pagesRead
+        lastPageViewed
+        progressPercent
+        status
+      }
+      assignments {
+        activityId
+        courseId
+        courseCode
+        title
+        createdAt
+        deadline
+        maxMarks
+        submissionId
+        status
+        submittedAt
+        submissionFileName
+        marksAwarded
+        feedback
+      }
+      exams {
+        examId
+        courseId
+        courseCode
+        courseName
+        title
+        questionCount
+        examDate
+        submissionStatus
+        evaluationStatus
+        resultsPublished
+        marksAwarded
+        maxScore
+      }
+      summary {
+        totalNotes
+        notesCompletionPercent
+        totalAssignments
+        completedAssignments
+        pendingAssignments
+        totalExams
+        completedExams
+        evaluationsPending
+        publishedExamResults
+      }
+    }
+  }
+`;
+
+export const COURSE_MATERIALS_QUERY = gql`
+  query CourseMaterials($courseId: Int!) {
+    courseMaterials(courseId: $courseId) {
+      id
+      courseId
+      title
+      description
+      kind
+      fileName
+      mimeType
+      fileSizeBytes
+      totalPages
+      isPublished
+      uploadedByName
+      createdAt
+      updatedAt
+      myProgress {
+        pagesReadCount
+        totalPages
+        lastPageViewed
+        progressPercent
+        status
+        lastViewedAt
+      }
+      averageProgressPercent
+      studentsStartedCount
+    }
+  }
+`;
+
+export const UPDATE_COURSE_MATERIAL_MUTATION = gql`
+  mutation UpdateCourseMaterial($materialId: Int!, $input: CourseMaterialUpdateInput!) {
+    updateCourseMaterial(materialId: $materialId, input: $input) {
+      id
+      title
+      description
+      isPublished
+      updatedAt
+    }
+  }
+`;
+
+export const DELETE_COURSE_MATERIAL_MUTATION = gql`
+  mutation DeleteCourseMaterial($materialId: Int!) {
+    deleteCourseMaterial(materialId: $materialId) {
+      deleted
+      id
+    }
+  }
+`;
+
+export const RECORD_MATERIAL_PAGE_PROGRESS_MUTATION = gql`
+  mutation RecordMaterialPageProgress($input: RecordMaterialPageProgressInput!) {
+    recordMaterialPageProgress(input: $input) {
+      materialId
+      pagesReadCount
+      totalPages
+      lastPageViewed
+      progressPercent
+      status
+      lastViewedAt
     }
   }
 `;

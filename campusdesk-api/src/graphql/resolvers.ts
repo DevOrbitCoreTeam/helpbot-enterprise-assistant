@@ -25,6 +25,7 @@ import * as dashboardService from "../services/dashboardService.js";
 import * as examService from "../services/examService.js";
 import * as feeService from "../services/feeService.js";
 import * as libraryService from "../services/libraryService.js";
+import * as lmsService from "../services/lmsService.js";
 import * as profileService from "../services/profileService.js";
 import * as userService from "../services/userService.js";
 
@@ -46,6 +47,7 @@ export const resolvers = {
         username: u.username,
         email: u.email,
         role: u.role,
+        baseRole: u.baseRole,
         userTypeId: u.userTypeId,
         userTypeCode: u.userTypeCode,
         userTypeName: u.userTypeName,
@@ -134,6 +136,59 @@ export const resolvers = {
     course: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
       const u = requirePermission(ctx.user, "courses.view");
       return courseService.getCourseDetail(ctx.prisma, u, args.id);
+    },
+
+    academicHierarchyOverview: (_: unknown, __: unknown, ctx: GraphQLContext) => {
+      const u = requireAnyPermission(ctx.user, "hierarchy.view", "courses.view");
+      return lmsService.getAcademicHierarchyOverview(ctx.prisma, u);
+    },
+
+    departmentProfessors: (
+      _: unknown,
+      args: { departmentId?: number | null },
+      ctx: GraphQLContext
+    ) => {
+      const u = requireAnyPermission(ctx.user, "hierarchy.view", "courses.view");
+      return lmsService.getDepartmentProfessors(ctx.prisma, u, args.departmentId ?? null);
+    },
+
+    professorAcademicOverview: (
+      _: unknown,
+      args: {
+        professorId?: number | null;
+        courseId?: number | null;
+        search?: string | null;
+        page?: number | null;
+        pageSize?: number | null;
+      },
+      ctx: GraphQLContext
+    ) => {
+      const u = requireAnyPermission(
+        ctx.user,
+        "hierarchy.view",
+        "courses.view_analysis",
+        "courses.view"
+      );
+      return lmsService.getProfessorAcademicOverview(ctx.prisma, u, args);
+    },
+
+    studentAcademicAnalysis: (
+      _: unknown,
+      args: { studentId: number; professorId?: number | null; courseId?: number | null },
+      ctx: GraphQLContext
+    ) => {
+      const u = requireAnyPermission(
+        ctx.user,
+        "courses.view_analysis",
+        "hierarchy.view",
+        "courses.view"
+      );
+      return lmsService.getStudentAcademicAnalysis(ctx.prisma, u, args);
+    },
+
+    courseMaterials: (_: unknown, args: { courseId: number }, ctx: GraphQLContext) => {
+      const u = requireAnyPermission(ctx.user, "courses.view_materials", "courses.view");
+      return lmsService.listCourseMaterials(ctx.prisma, u, args.courseId);
     },
 
     libraryBooks: (
@@ -226,6 +281,7 @@ export const resolvers = {
           username: user.username,
           email: user.email,
           role: user.role,
+          baseRole: user.userType?.baseRole ?? user.role,
           userTypeId: resolved.userTypeId,
           userTypeCode: resolved.userTypeCode,
           userTypeName: resolved.userTypeName,
@@ -375,6 +431,15 @@ export const resolvers = {
       return courseService.createActivity(ctx.prisma, actor, args.courseId, args.input);
     },
 
+    updateActivity: (
+      _: unknown,
+      args: { activityId: number; input: unknown },
+      ctx: GraphQLContext
+    ) => {
+      const actor = requirePermission(ctx.user, "courses.manage_activities");
+      return courseService.updateActivity(ctx.prisma, actor, args.activityId, args.input);
+    },
+
     submitActivity: (
       _: unknown,
       args: { activityId: number; answers: string[] },
@@ -386,14 +451,43 @@ export const resolvers = {
 
     gradeSubmission: (
       _: unknown,
-      args: { submissionId: number; marksAwarded: number; feedback?: string | null },
+      args: {
+        submissionId: number;
+        marksAwarded: number;
+        feedback?: string | null;
+        status?: string | null;
+      },
       ctx: GraphQLContext
     ) => {
       const actor = requirePermission(ctx.user, "courses.grade_submissions");
       return courseService.gradeSubmission(ctx.prisma, actor, args.submissionId, {
         marksAwarded: args.marksAwarded,
         feedback: args.feedback ?? "",
+        ...(args.status ? { status: args.status } : {}),
       });
+    },
+
+    updateCourseMaterial: (
+      _: unknown,
+      args: { materialId: number; input: unknown },
+      ctx: GraphQLContext
+    ) => {
+      const actor = requirePermission(ctx.user, "courses.manage_materials");
+      return lmsService.updateCourseMaterial(ctx.prisma, actor, args.materialId, args.input);
+    },
+
+    deleteCourseMaterial: (_: unknown, args: { materialId: number }, ctx: GraphQLContext) => {
+      const actor = requirePermission(ctx.user, "courses.manage_materials");
+      return lmsService.deleteCourseMaterial(ctx.prisma, ctx.config, actor, args.materialId);
+    },
+
+    recordMaterialPageProgress: (
+      _: unknown,
+      args: { input: unknown },
+      ctx: GraphQLContext
+    ) => {
+      const actor = requireAnyPermission(ctx.user, "courses.track_progress", "courses.view_materials");
+      return lmsService.recordMaterialPageProgress(ctx.prisma, actor, args.input);
     },
 
     updateLibraryBook: (_: unknown, args: { id: number; input: unknown }, ctx: GraphQLContext) => {

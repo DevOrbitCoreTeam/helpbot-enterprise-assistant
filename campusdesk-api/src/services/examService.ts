@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AppError } from "../security/errors.js";
 import type { AuthenticatedUser } from "../security/session.js";
 import { recordAuditLog } from "./auditService.js";
+import { getEffectiveHierarchyScope } from "./lmsService.js";
 
 const examQuestionSchema = z.object({
   questionType: z.enum(["mcq", "true_false", "short_answer"]),
@@ -55,8 +56,32 @@ function parseIsoDate(ts: string, label: string): Date {
   return dt;
 }
 
+function assertExamManagementScope(
+  actor: AuthenticatedUser,
+  exam: { createdBy: number; course: { professorId: number; departmentId: number | null } },
+  actionLabel: string
+): void {
+  const scope = getEffectiveHierarchyScope(actor);
+  if (scope === "super_admin") return;
+  if (scope === "hod") {
+    if (!actor.departmentId || exam.course.departmentId !== actor.departmentId) {
+      throw new AppError("FORBIDDEN", `Cannot ${actionLabel} outside your department.`);
+    }
+    return;
+  }
+  if (scope === "professor") {
+    if (exam.createdBy !== actor.id && exam.course.professorId !== actor.id) {
+      throw new AppError("FORBIDDEN", `Cannot ${actionLabel} for another professor's examination.`);
+    }
+    return;
+  }
+  throw new AppError("FORBIDDEN", `Insufficient permissions to ${actionLabel}.`);
+}
+
 export async function listExams(prisma: PrismaClient, user: AuthenticatedUser) {
-  if (user.role === "student") {
+  const scope = getEffectiveHierarchyScope(user);
+
+  if (scope === "student") {
     const assignments = await prisma.examAssignment.findMany({
       where: {
         studentId: user.id,
@@ -96,16 +121,29 @@ export async function listExams(prisma: PrismaClient, user: AuthenticatedUser) {
         attemptCount: exam._count.attempts,
         attemptId: att?.id ?? null,
         attemptStatus: att?.status ?? null,
+        // Strictly hide marks until results are explicitly published
         totalScore: exam.resultsPublished && att ? Number(att.totalScore) : null,
-        maxScore: att ? Number(att.maxScore) : null,
+        maxScore: exam.resultsPublished && att ? Number(att.maxScore) : null,
         submittedAt: att?.submittedAt?.toISOString() ?? null,
         createdAt: exam.createdAt.toISOString(),
       };
     });
   }
 
+  let whereClause: Prisma.ExaminationWhereInput | undefined;
+  if (scope === "professor") {
+    whereClause = {
+      OR: [{ createdBy: user.id }, { course: { professorId: user.id } }],
+    };
+  } else if (scope === "hod") {
+    if (!user.departmentId) {
+      return [];
+    }
+    whereClause = { course: { departmentId: user.departmentId } };
+  }
+
   const exams = await prisma.examination.findMany({
-    where: user.role === "professor" ? { createdBy: user.id } : undefined,
+    where: whereClause,
     include: {
       course: { select: { code: true, name: true } },
       creator: { select: { fullName: true } },
@@ -145,10 +183,11 @@ export async function getExamDetail(
   user: AuthenticatedUser,
   examId: number
 ) {
+  const scope = getEffectiveHierarchyScope(user);
   const exam = await prisma.examination.findUnique({
     where: { id: examId },
     include: {
-      course: { select: { code: true, name: true } },
+      course: { select: { code: true, name: true, professorId: true, departmentId: true } },
       creator: { select: { fullName: true } },
       questions: { orderBy: { orderIndex: "asc" } },
     },
@@ -157,7 +196,7 @@ export async function getExamDetail(
     throw new AppError("NOT_FOUND", "Examination not found.");
   }
 
-  if (user.role === "student") {
+  if (scope === "student") {
     const assigned = await prisma.examAssignment.findUnique({
       where: { examId_studentId: { examId, studentId: user.id } },
     });
@@ -185,7 +224,7 @@ export async function getExamDetail(
       isPublished: exam.isPublished,
       resultsPublished: exam.resultsPublished,
       assignedStudentIds: [],
-      // Never expose correctAnswer to students
+      // Never expose correctAnswer to students under any condition
       questions: exam.questions.map((q) => ({
         id: q.id,
         orderIndex: q.orderIndex,
@@ -205,11 +244,12 @@ export async function getExamDetail(
             status: attempt.status,
             startedAt: attempt.startedAt.toISOString(),
             submittedAt: attempt.submittedAt?.toISOString() ?? null,
+            // Strictly mask all scores & correctness until resultsPublished === true
             objectiveScore: exam.resultsPublished ? Number(attempt.objectiveScore) : null,
             subjectiveScore: exam.resultsPublished ? Number(attempt.subjectiveScore) : null,
             totalScore: exam.resultsPublished ? Number(attempt.totalScore) : null,
             maxScore: Number(attempt.maxScore),
-            evaluatedAt: attempt.evaluatedAt?.toISOString() ?? null,
+            evaluatedAt: exam.resultsPublished ? attempt.evaluatedAt?.toISOString() ?? null : null,
             answers: attempt.answers.map((a) => ({
               id: a.id,
               questionId: a.questionId,
@@ -224,9 +264,7 @@ export async function getExamDetail(
     };
   }
 
-  if (user.role === "professor" && exam.createdBy !== user.id) {
-    throw new AppError("FORBIDDEN", "You can only manage your own examinations.");
-  }
+  assertExamManagementScope(user, exam, "view or manage this examination");
 
   const [assignments, attempts] = await Promise.all([
     prisma.examAssignment.findMany({
@@ -316,8 +354,16 @@ export async function createExam(
   if (!course) {
     throw new AppError("NOT_FOUND", "Course not found.");
   }
-  if (actor.role === "professor" && course.professorId !== actor.id) {
+
+  const scope = getEffectiveHierarchyScope(actor);
+  if (scope === "professor" && course.professorId !== actor.id) {
     throw new AppError("FORBIDDEN", "Cannot create an exam for another professor's course.");
+  }
+  if (scope === "hod" && (!actor.departmentId || course.departmentId !== actor.departmentId)) {
+    throw new AppError("FORBIDDEN", "Cannot create an exam outside your department.");
+  }
+  if (scope === "student") {
+    throw new AppError("FORBIDDEN", "Students cannot create examinations.");
   }
 
   const examId = await prisma.$transaction(async (tx) => {
@@ -388,13 +434,14 @@ export async function updateExam(
     throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid exam update.");
   }
   const input = parsed.data;
-  const existing = await prisma.examination.findUnique({ where: { id: examId } });
+  const existing = await prisma.examination.findUnique({
+    where: { id: examId },
+    include: { course: { select: { professorId: true, departmentId: true } } },
+  });
   if (!existing) {
     throw new AppError("NOT_FOUND", "Examination not found.");
   }
-  if (actor.role === "professor" && existing.createdBy !== actor.id) {
-    throw new AppError("FORBIDDEN", "Cannot edit another professor's examination.");
-  }
+  assertExamManagementScope(actor, existing, "edit this examination");
 
   await prisma.$transaction(async (tx) => {
     const startAt = input.startAt ? parseIsoDate(input.startAt, "startAt") : existing.startAt;
@@ -458,13 +505,14 @@ export async function deleteExam(
   actor: AuthenticatedUser,
   examId: number
 ) {
-  const existing = await prisma.examination.findUnique({ where: { id: examId } });
+  const existing = await prisma.examination.findUnique({
+    where: { id: examId },
+    include: { course: { select: { professorId: true, departmentId: true } } },
+  });
   if (!existing) {
     throw new AppError("NOT_FOUND", "Examination not found.");
   }
-  if (actor.role === "professor" && existing.createdBy !== actor.id) {
-    throw new AppError("FORBIDDEN", "Cannot delete another professor's examination.");
-  }
+  assertExamManagementScope(actor, existing, "delete this examination");
 
   try {
     await prisma.examination.delete({ where: { id: examId } });
@@ -639,7 +687,6 @@ export async function submitExamAttempt(
 
     const questions = await tx.examQuestion.findMany({ where: { examId } });
     let objScore = 0;
-    let hasShortAnswer = false;
 
     for (const q of questions) {
       const ansText = answerMap.get(q.id) ?? "";
@@ -650,8 +697,6 @@ export async function submitExamAttempt(
         isCorrect = ansText.toLowerCase() === q.correctAnswer.trim().toLowerCase();
         marksAwarded = isCorrect ? Number(q.marks) : 0;
         objScore += marksAwarded;
-      } else {
-        hasShortAnswer = true;
       }
 
       await tx.examAnswer.upsert({
@@ -671,11 +716,12 @@ export async function submitExamAttempt(
       });
     }
 
-    const finalStatus = hasShortAnswer ? "Submitted" : "Evaluated";
+    // All submitted attempts ALWAYS enter "Submitted" (awaiting professor review).
+    // Students cannot see scores or correctness until explicit evaluation & result publication.
     const updated = await tx.examAttempt.update({
       where: { id: attempt.id },
       data: {
-        status: finalStatus,
+        status: "Submitted",
         submittedAt: new Date(),
         objectiveScore: new Prisma.Decimal(objScore.toFixed(2)),
         totalScore: new Prisma.Decimal(objScore.toFixed(2)),
@@ -705,16 +751,19 @@ export async function evaluateExamAttempt(
     const attempt = await tx.examAttempt.findUnique({
       where: { id: attemptId },
       include: {
-        exam: { include: { questions: true } },
+        exam: {
+          include: {
+            questions: true,
+            course: { select: { professorId: true, departmentId: true } },
+          },
+        },
         student: { select: { fullName: true, studentProfile: { select: { studentCode: true } } } },
       },
     });
     if (!attempt) {
       throw new AppError("NOT_FOUND", "Exam attempt not found.");
     }
-    if (actor.role === "professor" && attempt.exam.createdBy !== actor.id) {
-      throw new AppError("FORBIDDEN", "Cannot evaluate attempts for another professor's exam.");
-    }
+    assertExamManagementScope(actor, attempt.exam, "evaluate attempts");
 
     const qMap = new Map(attempt.exam.questions.map((q) => [q.id, q]));
     for (const ev of parsed.data.evaluations) {
@@ -803,13 +852,26 @@ export async function publishExamResults(
   actor: AuthenticatedUser,
   examId: number
 ) {
-  const existing = await prisma.examination.findUnique({ where: { id: examId } });
+  const existing = await prisma.examination.findUnique({
+    where: { id: examId },
+    include: { course: { select: { professorId: true, departmentId: true } } },
+  });
   if (!existing) {
     throw new AppError("NOT_FOUND", "Examination not found.");
   }
-  if (actor.role === "professor" && existing.createdBy !== actor.id) {
-    throw new AppError("FORBIDDEN", "Cannot publish results for another professor's exam.");
+  assertExamManagementScope(actor, existing, "publish results");
+
+  // Ensure all submitted attempts have been reviewed & evaluated before publishing results
+  const unevaluatedCount = await prisma.examAttempt.count({
+    where: { examId, status: "Submitted" },
+  });
+  if (unevaluatedCount > 0) {
+    throw new AppError(
+      "CONFLICT",
+      `Cannot publish results while ${unevaluatedCount} submitted attempt${unevaluatedCount === 1 ? "" : "s"} remain unevaluated.`
+    );
   }
+
   await prisma.$transaction(async (tx) => {
     await tx.examination.update({
       where: { id: examId },

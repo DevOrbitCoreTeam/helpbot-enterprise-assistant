@@ -2107,6 +2107,91 @@ form + .notice-box {
   text-decoration: none;
 }
 
+.settings-gear-btn.active {
+  border-color: var(--erp-primary-border);
+  background-color: var(--erp-primary-soft);
+  color: var(--erp-primary);
+  box-shadow: var(--erp-shadow-focus);
+}
+
+.settings-menu {
+  width: 320px;
+  padding: 8px;
+}
+
+.settings-profile-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 10px;
+}
+
+.settings-profile-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #b85c38;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.settings-profile-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-profile-meta strong {
+  color: var(--erp-text-primary);
+  font-size: var(--erp-text-sm);
+}
+
+.settings-profile-meta span {
+  color: var(--erp-text-muted);
+  font-size: var(--erp-text-xs);
+}
+
+.settings-menu-divider {
+  height: 1px;
+  margin: 6px 0;
+  background: var(--erp-border-subtle);
+}
+
+.settings-menu-item {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--erp-radius-md);
+  background: transparent;
+  color: var(--erp-text-primary);
+  font-family: inherit;
+  font-size: var(--erp-text-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.settings-menu-item:hover,
+.settings-menu-item:focus-visible {
+  background: var(--erp-surface-subtle);
+  color: var(--erp-primary);
+  outline: none;
+}
+
+.settings-menu-signout {
+  color: #b64a4a;
+}
+
 .settings-page {
   display: grid;
   gap: var(--erp-space-4);

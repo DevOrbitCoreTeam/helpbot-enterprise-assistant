@@ -216,6 +216,7 @@ export const Layout: React.FC = () => {
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(user?.id));
   const [settingsPreferences, setSettingsPreferences] = useState<SettingsPreferences>(() =>
     user ? loadSettingsPreferences(user.id, user.role) : DEFAULT_SETTINGS_PREFERENCES
@@ -244,6 +245,7 @@ export const Layout: React.FC = () => {
 
   useEffect(() => {
     setShowNotifications(false);
+    setShowSettingsMenu(false);
     setMobileNavOpen(false);
   }, [location.pathname]);
 
@@ -252,11 +254,13 @@ export const Layout: React.FC = () => {
       if (!headerControlsRef.current) return;
       if (!headerControlsRef.current.contains(event.target as Node)) {
         setShowNotifications(false);
+        setShowSettingsMenu(false);
       }
     };
     const handleGlobalKeydown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setShowNotifications(false);
+        setShowSettingsMenu(false);
         setMobileNavOpen(false);
       }
     };
@@ -291,6 +295,14 @@ export const Layout: React.FC = () => {
       ? "Student"
       : "Custom");
 
+  const profileInitials = (user.fullName || "Authenticated User")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+  const profileSubtitle = `${roleLabel} Portal • ${user.departmentName || "CampusDesk Institution"}`;
+
   const visibleNavItems = NAV_ITEMS.filter((item) => {
     if (item.superAdminOnly && !isSuperAdmin) return false;
     if (isSuperAdmin) return true;
@@ -304,6 +316,7 @@ export const Layout: React.FC = () => {
   const unreadNotifications = notifications.filter((n) => !readIds.has(n.id));
 
   const toggleNotifications = () => {
+    setShowSettingsMenu(false);
     const next = !showNotifications;
     setShowNotifications(next);
     if (next && canViewNotifications) {
@@ -470,28 +483,60 @@ export const Layout: React.FC = () => {
               </div>
             )}
 
-            <NavLink className="header-icon-btn settings-gear-btn" to="/settings/general" aria-label="Settings" title="Settings">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.6 2.77-.08-.03a1.7 1.7 0 0 0-1.8.25l-.07.05h-3.2l-.02-.08a1.7 1.7 0 0 0-1.27-1.27l-.08-.02-1.6-2.77.06-.06A1.7 1.7 0 0 0 10.5 14l-.03-.08v-3.2l.08-.02a1.7 1.7 0 0 0 1.27-1.27l.02-.08h3.2l.07.05a1.7 1.7 0 0 0 1.8.25l.08-.03 1.6 2.77-.06.06A1.7 1.7 0 0 0 19.4 15Z" />
-                <path d="M8.6 9a1.7 1.7 0 0 0-.34-1.88L8.2 7.06l1.6-2.77.08.03a1.7 1.7 0 0 0 1.8-.25l.07-.05h3.2l.02.08a1.7 1.7 0 0 0 1.27 1.27l.08.02 1.6 2.77-.06.06A1.7 1.7 0 0 0 17.5 10l.03.08v3.2l-.08.02a1.7 1.7 0 0 0-1.27 1.27l-.02.08h-3.2l-.07-.05a1.7 1.7 0 0 0-1.8-.25l-.08.03-1.6-2.77.06-.06A1.7 1.7 0 0 0 8.6 9Z" />
-              </svg>
-            </NavLink>
+            <div className="header-menu-anchor">
+              <button
+                type="button"
+                className={`header-icon-btn settings-gear-btn ${showSettingsMenu ? "active" : ""}`}
+                aria-label="Open settings menu"
+                aria-expanded={showSettingsMenu}
+                onClick={() => {
+                  setShowNotifications(false);
+                  setShowSettingsMenu((open) => !open);
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.6 2.77-.08-.03a1.7 1.7 0 0 0-1.8.25l-.07.05h-3.2l-.02-.08a1.7 1.7 0 0 0-1.27-1.27l-.08-.02-1.6-2.77.06-.06A1.7 1.7 0 0 0 10.5 14l-.03-.08v-3.2l.08-.02a1.7 1.7 0 0 0 1.27-1.27l.02-.08h3.2l.07.05a1.7 1.7 0 0 0 1.8.25l.08-.03 1.6 2.77-.06.06A1.7 1.7 0 0 0 19.4 15Z" />
+                  <path d="M8.6 9a1.7 1.7 0 0 0-.34-1.88L8.2 7.06l1.6-2.77.08.03a1.7 1.7 0 0 0 1.8-.25l.07-.05h3.2l.02.08a1.7 1.7 0 0 0 1.27 1.27l.08.02 1.6 2.77-.06.06A1.7 1.7 0 0 0 17.5 10l.03.08v3.2l-.08.02a1.7 1.7 0 0 0-1.27 1.27l-.02.08h-3.2l-.07-.05a1.7 1.7 0 0 0-1.8-.25l-.08.03-1.6-2.77.06-.06A1.7 1.7 0 0 0 8.6 9Z" />
+                </svg>
+              </button>
 
-            {/* Direct Log Out Button */}
-            <button
-              type="button"
-              className="user-menu-btn header-logout-btn"
-              aria-label="Log Out"
-              onClick={handleLogout}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              <span>Log Out</span>
-            </button>
+              {showSettingsMenu && (
+                <div className="header-popover settings-menu" role="menu" aria-label="User settings">
+                  <div className="settings-profile-header">
+                    <span className="settings-profile-avatar">{profileInitials}</span>
+                    <div className="settings-profile-meta">
+                      <strong>{user.fullName || "Authenticated User"}</strong>
+                      <span>{profileSubtitle}</span>
+                    </div>
+                  </div>
+                  <div className="settings-menu-divider" />
+                  <NavLink className="settings-menu-item" to="/settings" role="menuitem">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.6 2.77-.08-.03a1.7 1.7 0 0 0-1.8.25l-.07.05h-3.2l-.02-.08a1.7 1.7 0 0 0-1.27-1.27l-.08-.02-1.6-2.77.06-.06A1.7 1.7 0 0 0 10.5 14l-.03-.08v-3.2l.08-.02a1.7 1.7 0 0 0 1.27-1.27l.02-.08h3.2l.07.05a1.7 1.7 0 0 0 1.8.25l.08-.03 1.6 2.77-.06.06A1.7 1.7 0 0 0 19.4 15Z" />
+                    </svg>
+                    <span>Settings</span>
+                  </NavLink>
+                  <NavLink className="settings-menu-item" to="/change-password" role="menuitem">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                    <span>Change Password</span>
+                  </NavLink>
+                  <NavLink className="settings-menu-item" to="/help-support" role="menuitem">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><path d="M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z" /><path d="M17 20c-1 1-2 2-5 2" /></svg>
+                    <span>Help &amp; Support</span>
+                  </NavLink>
+                  <NavLink className="settings-menu-item" to="/about" role="menuitem">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><line x1="12" y1="11" x2="12" y2="16" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+                    <span>About CampusDesk</span>
+                  </NavLink>
+                  <div className="settings-menu-divider" />
+                  <button type="button" className="settings-menu-item settings-menu-signout" role="menuitem" onClick={handleLogout}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

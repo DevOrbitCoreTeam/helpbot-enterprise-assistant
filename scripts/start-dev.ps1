@@ -236,7 +236,7 @@ if (-not $npmCmd) {
 }
 
 # 3. Ensure .env files exist and fix stale PORT=8100 -> 4000
-foreach ($dir in @($ApiDir, $FrontendDir)) {
+foreach ($dir in @($ApiDir, $FrontendDir, $HelpBotDir)) {
   $envFile = Join-Path $dir ".env"
   $example = Join-Path $dir ".env.example"
   if (-not (Test-Path $envFile) -and (Test-Path $example)) {
@@ -252,13 +252,28 @@ if (Test-Path $apiEnvPath) {
 }
 
 # 4. Install dependencies only if node_modules missing
-if ((Test-Path $ApiDir) -and -not (Test-Path (Join-Path $ApiDir "node_modules"))) {
-  Write-Host "[CampusDesk] Installing campusdesk-api packages..." -ForegroundColor Yellow
+$apiModulesMissing = (-not (Test-Path (Join-Path $ApiDir "node_modules"))) -or
+  (-not (Test-Path (Join-Path $ApiDir "node_modules\prisma\build\index.js"))) -or
+  (-not (Test-Path (Join-Path $ApiDir "node_modules\tsx\dist\cli.mjs")))
+if ((Test-Path $ApiDir) -and $apiModulesMissing) {
+  Write-Host "[CampusDesk] Installing/repairing campusdesk-api packages..." -ForegroundColor Yellow
   Push-Location $ApiDir; & $npmCmd.Source install; Pop-Location
 }
-if ((Test-Path $ApiDir) -and -not (Test-Path (Join-Path $ApiDir "node_modules\.prisma\client"))) {
-  Write-Host "[CampusDesk] Generating Prisma Client..." -ForegroundColor Yellow
-  Push-Location $ApiDir; & $npmCmd.Source exec -- prisma generate; Pop-Location
+if (Test-Path $ApiDir) {
+  $prismaNeedsGenerate = -not (Test-Path (Join-Path $ApiDir "node_modules\.prisma\client\schema.prisma"))
+  if (-not $prismaNeedsGenerate) {
+    $nodeCmdCheck = Get-Command node -ErrorAction SilentlyContinue
+    if ($nodeCmdCheck) {
+      Push-Location $ApiDir
+      & $nodeCmdCheck.Source -e "const { PrismaClient } = require('@prisma/client'); new PrismaClient();" *> $null
+      if ($LASTEXITCODE -ne 0) { $prismaNeedsGenerate = $true }
+      Pop-Location
+    }
+  }
+  if ($prismaNeedsGenerate) {
+    Write-Host "[CampusDesk] Generating Prisma Client..." -ForegroundColor Yellow
+    Push-Location $ApiDir; & $npmCmd.Source exec -- prisma generate; Pop-Location
+  }
 }
 if ((Test-Path $FrontendDir) -and -not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
   Write-Host "[CampusDesk] Installing campusdesk-demo packages..." -ForegroundColor Yellow
@@ -321,13 +336,55 @@ try {
     [void](Start-LoggedProcess -Name "Frontend" -Directory $FrontendDir -FilePath $npmCmd.Source -Arguments "exec -- vite --host 127.0.0.1 --port $FrontendPort --strictPort")
   }
 
-  # Optional HelpBot (only if local venv exists, zero startup delay)
+  # Required HelpBot service: auto-create .venv and install requirements if missing
   $helpbotVenvPy = Join-Path $HelpBotDir ".venv\Scripts\python.exe"
-  $helpbotState = "SKIPPED (optional)"
-  if ((Test-Path (Join-Path $HelpBotBackendDir "app\main.py")) -and (Test-Path $helpbotVenvPy)) {
-    if (Start-LoggedProcess -Name "HelpBot" -Directory $HelpBotBackendDir -FilePath $helpbotVenvPy -Arguments "-m uvicorn app.main:app --host 127.0.0.1 --port $HelpBotPort") {
-      $helpbotState = "STARTING on :$HelpBotPort"
+  $helpbotMain = Join-Path $HelpBotBackendDir "app\main.py"
+  $helpbotReq = Join-Path $HelpBotDir "requirements.txt"
+  $helpbotState = "FAILED (see errors above)"
+  $helpbotOk = $false
+
+  if (Test-Path $helpbotMain) {
+    if (-not (Test-Path $helpbotVenvPy)) {
+      $sysPy = Get-Command python -ErrorAction SilentlyContinue
+      $sysPyArgs = @()
+      if (-not $sysPy) {
+        $sysPy = Get-Command py -ErrorAction SilentlyContinue
+        if ($sysPy) { $sysPyArgs = @("-3") }
+      }
+      if (-not $sysPy) {
+        $sysPy = Get-Command python3 -ErrorAction SilentlyContinue
+      }
+      if ($sysPy) {
+        Write-Host "[HelpBot] Creating Python virtual environment (.venv)..." -ForegroundColor Yellow
+        & $sysPy.Source @sysPyArgs -m venv (Join-Path $HelpBotDir ".venv")
+      } else {
+        Write-Host "[HelpBot] ERROR: Python 3 not found in PATH. Install Python 3.10+ to run the HelpBot widget." -ForegroundColor Red
+        $helpbotState = "FAILED (Python 3 missing)"
+      }
     }
+
+    if (Test-Path $helpbotVenvPy) {
+      & $helpbotVenvPy -c "import fastapi, uvicorn" *> $null
+      if ($LASTEXITCODE -ne 0) {
+        if (Test-Path $helpbotReq) {
+          Write-Host "[HelpBot] Installing HelpBot Python dependencies..." -ForegroundColor Yellow
+          & $helpbotVenvPy -m pip install --disable-pip-version-check -r $helpbotReq
+        }
+      }
+      & $helpbotVenvPy -c "import fastapi, uvicorn" *> $null
+      if ($LASTEXITCODE -eq 0) {
+        if (Start-LoggedProcess -Name "HelpBot" -Directory $HelpBotBackendDir -FilePath $helpbotVenvPy -Arguments "-m uvicorn app.main:app --host 127.0.0.1 --port $HelpBotPort") {
+          $helpbotState = "STARTING on :$HelpBotPort"
+          $helpbotOk = $true
+        }
+      } else {
+        Write-Host "[HelpBot] ERROR: HelpBot dependencies (fastapi/uvicorn) failed to install." -ForegroundColor Red
+        $helpbotState = "FAILED (pip install error)"
+      }
+    }
+  } else {
+    Write-Host "[HelpBot] ERROR: Missing helpbot-service\backend\app\main.py." -ForegroundColor Red
+    $helpbotState = "FAILED (missing main.py)"
   }
 
   # Print URLs and MySQL status immediately
@@ -341,7 +398,8 @@ try {
   Write-Host "  Frontend (React):   http://127.0.0.1:$FrontendPort" -ForegroundColor White
   Write-Host "  Backend (GraphQL):  http://127.0.0.1:$ApiPort/graphql" -ForegroundColor White
   Write-Host "  Backend Ready:      http://127.0.0.1:$ApiPort/api/ready" -ForegroundColor Gray
-  Write-Host "  HelpBot Bridge:     http://127.0.0.1:$ApiPort/helpbot  [$helpbotState]" -ForegroundColor Gray
+  $helpbotColor = if ($helpbotOk) { "Green" } else { "Red" }
+  Write-Host "  HelpBot Bridge:     http://127.0.0.1:$ApiPort/helpbot  [$helpbotState]" -ForegroundColor $helpbotColor
   Write-Host "------------------------------------------------------------" -ForegroundColor DarkGray
   Write-Host "  Demo Login:         hod.admin / HodPass@2026" -ForegroundColor Cyan
   Write-Host "  Keep this terminal OPEN while using the app (Ctrl+C to stop)." -ForegroundColor Yellow

@@ -3,8 +3,9 @@
 ## Prerequisites
 
 * **Node.js 20+**
+* **Python 3.10+** *(required for the HelpBot widget service)*
 * **Git**
-* **Docker Desktop** (open and running)
+* **Docker Desktop** *(open and running — MySQL starts automatically)*
 * **VS Code** integrated **PowerShell** terminal
 
 ---
@@ -24,24 +25,19 @@
    Unblock-File .\start-dev.ps1, .\scripts\*.ps1
    ```
 
-3. **Start local MySQL in Docker** *(wait ~20 seconds for first-time MySQL initialization)*:
-
-   ```powershell
-   docker compose -f infrastructure\docker-compose.local.yml up -d mysql
-   Start-Sleep -Seconds 20
-   ```
-
-4. **Install dependencies, create `.env` files, migrate, and seed demo data:**
-
-   ```powershell
-   .\scripts\setup-dev.ps1
-   ```
-
-5. **Start Backend & Frontend in the same VS Code terminal:**
+3. **Make sure Docker Desktop is open and running, then start everything in one command:**
 
    ```powershell
    .\start-dev.ps1
    ```
+
+   `start-dev.ps1` automatically handles:
+   * Creating missing `.env` files for `campusdesk-api`, `campusdesk-demo`, and `helpbot-service`
+   * Installing/repairing missing `node_modules` (including `prisma` and `tsx`)
+   * Verifying and regenerating `@prisma/client` if uninitialized
+   * Starting the local MySQL 8 container via Docker Compose (if not already running on `127.0.0.1:3306`)
+   * Running pending Prisma migrations and seeding demo accounts when the database is empty
+   * Creating `helpbot-service\.venv`, installing `requirements.txt`, and starting HelpBot on port `8200` (required for the floating widget)
 
 ---
 
@@ -50,7 +46,6 @@
 1. Make sure **Docker Desktop** is open, then run from the repository root in VS Code PowerShell:
 
    ```powershell
-   docker compose -f infrastructure\docker-compose.local.yml up -d mysql
    .\start-dev.ps1
    ```
 
@@ -64,10 +59,15 @@
 
 ### Optional Utility Commands
 
-* **Apply new migrations & re-seed after pulling updates:**
+* **Force re-seed after pulling updates:**
 
   ```powershell
   .\start-dev.ps1 -Migrate
+  ```
+* **Skip migration check on startup:**
+
+  ```powershell
+  .\start-dev.ps1 -SkipMigrate
   ```
 * **Check API, Frontend, and HelpBot Bridge health:**
 
@@ -84,13 +84,24 @@
 | Frontend (React) | `http://127.0.0.1:5173` *(or the fallback port printed in the terminal banner)* |
 | Backend (GraphQL) | `http://127.0.0.1:4000/graphql` *(or the fallback port printed in the terminal banner)* |
 | Backend Health | `http://127.0.0.1:4000/api/health` |
+| Backend Readiness (MySQL check) | `http://127.0.0.1:4000/api/ready` |
 | HelpBot Bridge | `http://127.0.0.1:4000/helpbot` |
 
 ### Seeded Demo Credentials
 
+* **Super Admin:** `super.admin` / `SuperAdminPass@2026`
 * **HOD:** `hod.admin` / `HodPass@2026`
 * **Professor:** `prof.navarro` / `ProfPass@2026`
 * **Student:** `stu.mayachen` / `StudentPass@2026`
+
+---
+
+## macOS / Linux Quick Run
+
+```bash
+chmod +x ./scripts/*.sh
+./scripts/start-dev.sh
+```
 
 ---
 

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { ApolloError } from "@apollo/client";
 import { useLocation } from "react-router-dom";
 import {
   apolloClient,
@@ -50,6 +51,29 @@ export interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function formatLoginError(err: unknown): Error {
+  if (err instanceof ApolloError) {
+    const gqlErr = err.graphQLErrors?.[0];
+    if (gqlErr) {
+      const code = String(gqlErr.extensions?.code ?? "");
+      if (code === "SERVICE_UNAVAILABLE") {
+        return new Error("Service is temporarily unavailable. Please try again in a moment.");
+      }
+      return new Error(gqlErr.message || "Unable to sign in. Please try again.");
+    }
+    if (err.networkError) {
+      return new Error("Unable to reach the server. Please try again in a moment.");
+    }
+  }
+  if (err instanceof Error) {
+    if (/Failed to fetch|NetworkError|Load failed|ECONNREFUSED/i.test(err.message)) {
+      return new Error("Unable to reach the server. Please try again in a moment.");
+    }
+    return err;
+  }
+  return new Error("Unable to sign in. Please try again.");
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -130,17 +154,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user, helpbotStatus, location.pathname]);
 
   const login = useCallback(async (identifier: string, password: string): Promise<AuthUser> => {
-    const { data } = await apolloClient.mutate({
-      mutation: LOGIN_MUTATION,
-      variables: { identifier, password },
-    });
-    const payload = data?.login;
-    if (!payload?.user) {
-      throw new Error("Login failed. Please check your credentials.");
+    try {
+      const { data } = await apolloClient.mutate({
+        mutation: LOGIN_MUTATION,
+        variables: { identifier, password },
+      });
+      const payload = data?.login;
+      if (!payload?.user) {
+        throw new Error("Unable to sign in. Please try again.");
+      }
+      setStoredToken(payload.accessToken);
+      setUser(payload.user);
+      return payload.user;
+    } catch (err) {
+      throw formatLoginError(err);
     }
-    setStoredToken(payload.accessToken);
-    setUser(payload.user);
-    return payload.user;
   }, []);
 
   const logout = useCallback(async () => {

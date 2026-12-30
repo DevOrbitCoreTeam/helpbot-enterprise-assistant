@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import type { PrismaClient } from "@prisma/client";
 import type { AppConfig } from "../config/env.js";
+import { checkDatabaseConnection } from "../db/prisma.js";
 import { AppError } from "../security/errors.js";
 import { requireAnyPermission, requirePermission } from "../security/permissions.js";
 import { requireAuth, resolveUserFromRequest } from "../security/session.js";
@@ -41,12 +42,36 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
   });
 
   router.get("/ready", async (_req: Request, res: Response) => {
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-      res.json({ status: "ready", database: "connected" });
-    } catch {
-      res.status(503).json({ status: "not_ready", database: "disconnected" });
+    const result = await checkDatabaseConnection(prisma, config.databaseUrl, {
+      retries: 1,
+      delayMs: 0,
+    });
+    if (result.ok) {
+      res.json({
+        status: "ready",
+        database: "connected",
+        seeded: typeof result.userCount === "number" ? result.userCount > 0 : true,
+        ...(config.isProduction
+          ? {}
+          : {
+              target: result.target,
+              userCount: result.userCount,
+            }),
+      });
+      return;
     }
+    res.status(503).json({
+      status: "not_ready",
+      database: "disconnected",
+      ...(config.isProduction
+        ? {}
+        : {
+            target: result.target,
+            code: result.code,
+            reason: result.summary,
+            hint: result.hint,
+          }),
+    });
   });
 
   router.post(

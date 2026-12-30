@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -35,7 +36,9 @@ export const FeeFormPage: React.FC = () => {
   const [updateFee] = useMutation(UPDATE_FEE_MUTATION);
 
   const [saving, setSaving] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState("");
+  useFeedbackToast({ error });
   const [form, setForm] = useState({
     studentId: "" as string | number,
     title: "",
@@ -103,6 +106,7 @@ export const FeeFormPage: React.FC = () => {
           refetchQueries: [{ query: FEES_DASHBOARD_QUERY }],
         });
       }
+      toast.success(isEdit ? "Fee assignment updated successfully." : "Fee assignment created successfully.");
       navigate("/fees");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save fee assignment.");

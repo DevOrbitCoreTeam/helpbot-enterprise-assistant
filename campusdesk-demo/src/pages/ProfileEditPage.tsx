@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ProfileEditSkeleton } from "../components/Skeletons";
@@ -10,7 +11,9 @@ export const ProfileEditPage: React.FC = () => {
   const [updateProfile, { loading: saving }] = useMutation(UPDATE_MY_PROFILE_MUTATION, {
     refetchQueries: [MY_PROFILE_QUERY],
   });
+  const toast = useToast();
   const [error, setError] = useState("");
+  useFeedbackToast({ error });
   const [form, setForm] = useState({
     fullName: "",
     phone: "",
@@ -51,6 +54,7 @@ export const ProfileEditPage: React.FC = () => {
     setError("");
     try {
       await updateProfile({ variables: { input: form } });
+      toast.success("Profile updated successfully.");
       navigate("/profile");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update profile.");

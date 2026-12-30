@@ -1,3 +1,4 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import { Building2, Check, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -42,6 +43,7 @@ export const DepartmentManagementModal: React.FC<DepartmentManagementModalProps>
   const [deleteError, setDeleteError] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  useFeedbackToast({ success: successMessage, error: errorMessage });
 
   const { data, loading, error, refetch } = useQuery<{
     departments: DepartmentManagementItem[];

@@ -1,3 +1,4 @@
+import { useToast } from "../context/ToastContext";
 import React from "react";
 import { Navigate, useOutletContext, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -16,6 +17,7 @@ const SETTINGS_DESCRIPTION = "CampusDesk workspace preferences.";
 export const SettingsPage: React.FC = () => {
   const { section } = useParams<{ section: string }>();
   const { user } = useAuth();
+  const toast = useToast();
   const { preferences, onPreferencesChange } = useOutletContext<SettingsOutletContext>();
 
   if (section === "about") {
@@ -61,9 +63,10 @@ export const SettingsPage: React.FC = () => {
                 name="layout-density"
                 value="comfortable"
                 checked={preferences.layoutDensity === "comfortable"}
-                onChange={() =>
-                  onPreferencesChange({ ...preferences, layoutDensity: "comfortable" })
-                }
+                onChange={() => {
+                  onPreferencesChange({ ...preferences, layoutDensity: "comfortable" });
+                  toast.success("Layout density set to Comfortable.");
+                }}
               />
               Comfortable
             </label>
@@ -73,9 +76,10 @@ export const SettingsPage: React.FC = () => {
                 name="layout-density"
                 value="compact"
                 checked={preferences.layoutDensity === "compact"}
-                onChange={() =>
-                  onPreferencesChange({ ...preferences, layoutDensity: "compact" })
-                }
+                onChange={() => {
+                  onPreferencesChange({ ...preferences, layoutDensity: "compact" });
+                  toast.success("Layout density set to Compact.");
+                }}
               />
               Compact
             </label>
@@ -92,12 +96,13 @@ export const SettingsPage: React.FC = () => {
             <input
               type="checkbox"
               checked={preferences.departmentDefaultsEnabled}
-              onChange={(event) =>
+              onChange={(event) => {
                 onPreferencesChange({
                   ...preferences,
                   departmentDefaultsEnabled: event.target.checked,
-                })
-              }
+                });
+                toast.success("Department dashboard preferences updated.");
+              }}
             />
           </label>
         )}
@@ -105,7 +110,10 @@ export const SettingsPage: React.FC = () => {
           <button
             type="button"
             className="btn"
-            onClick={() => onPreferencesChange({ ...DEFAULT_SETTINGS_PREFERENCES })}
+            onClick={() => {
+              onPreferencesChange({ ...DEFAULT_SETTINGS_PREFERENCES });
+              toast.info("Preferences reset to defaults.");
+            }}
           >
             Reset to defaults
           </button>

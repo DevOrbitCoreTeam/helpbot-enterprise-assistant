@@ -1,3 +1,4 @@
+import { useToast } from "../context/ToastContext";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Settings } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -218,6 +219,7 @@ import {
 
 export const Layout: React.FC = () => {
   const { user, logout } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -352,6 +354,7 @@ export const Layout: React.FC = () => {
     try {
       await logout();
       setShowLogoutConfirm(false);
+      toast.success("You have been logged out successfully.");
       navigate("/login", { replace: true });
     } finally {
       setLoggingOut(false);

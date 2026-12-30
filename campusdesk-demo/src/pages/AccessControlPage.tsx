@@ -1,3 +1,4 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -64,6 +65,7 @@ export const AccessControlPage: React.FC = () => {
   const [savedState, setSavedState] = useState<Record<string, boolean>>({});
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error: errorMsg });
   const [pendingModuleDisable, setPendingModuleDisable] =
     useState<PendingModuleDisable | null>(null);
 

@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ApolloProvider } from "@apollo/client";
 import { apolloClient } from "./graphql/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ToastProvider } from "./context/ToastContext";
 import { Layout } from "./components/Layout";
 import { AppShellSkeleton, LoginSkeleton } from "./components/Skeletons";
 import { AccessControlPage } from "./pages/AccessControlPage";
@@ -304,9 +305,11 @@ export const AppRoutes: React.FC = () => (
 export const App: React.FC = () => (
   <ApolloProvider client={apolloClient}>
     <BrowserRouter>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </ToastProvider>
     </BrowserRouter>
   </ApolloProvider>
 );

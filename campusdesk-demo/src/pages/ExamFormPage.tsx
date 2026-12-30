@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -52,7 +53,9 @@ export const ExamFormPage: React.FC = () => {
   const [updateExam] = useMutation(UPDATE_EXAM_MUTATION);
 
   const [saving, setSaving] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState("");
+  useFeedbackToast({ error });
 
   const nowLocal = new Date().toISOString().slice(0, 16);
   const nextWeekLocal = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16);
@@ -206,6 +209,7 @@ export const ExamFormPage: React.FC = () => {
           refetchQueries: [{ query: EXAMS_QUERY }],
         });
       }
+      toast.success(isEdit ? "Examination updated successfully." : "Examination created successfully.");
       navigate("/exams");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save examination.");

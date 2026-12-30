@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -18,7 +19,9 @@ export const LibraryFormPage: React.FC = () => {
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState("");
+  useFeedbackToast({ error });
   const [form, setForm] = useState({
     title: "",
     subject: "",
@@ -73,6 +76,7 @@ export const LibraryFormPage: React.FC = () => {
         fd.append("file", selectedFile);
         await uploadLibraryPdf(fd);
       }
+      toast.success(isEdit ? "Library material updated successfully." : "Library material uploaded successfully.");
       navigate("/library");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save library material.");

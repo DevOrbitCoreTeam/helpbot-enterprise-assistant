@@ -1,3 +1,4 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -141,6 +142,7 @@ export const CourseDetailPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
 
   // GraphQL queries
   const { data, loading, error: queryError, refetch } = useQuery(COURSE_DETAIL_QUERY, {

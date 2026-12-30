@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { AppError } from "../security/errors.js";
 
 export type AttachmentModule =
@@ -44,7 +44,9 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 };
 
 function hasPdfSignature(buffer: Buffer): boolean {
-  return buffer.length >= 5 && buffer.subarray(0, 5).equals(Buffer.from("%PDF-"));
+  if (buffer.length < 5) return false;
+  // PDF spec allows %PDF- header within the first 1024 bytes
+  return buffer.subarray(0, Math.min(buffer.length, 1024)).includes(Buffer.from("%PDF-"));
 }
 
 function hasPngSignature(buffer: Buffer): boolean {
@@ -193,6 +195,53 @@ export function generateAttachmentStorageKey(prefix: string, ext: string): strin
   return `${prefix}-${crypto.randomBytes(12).toString("hex")}${cleanExt}`;
 }
 
+/**
+ * Creates or updates the attachment record for (module, recordId) in-place.
+ * Updating in-place preserves the original attachment ID & createdAt while
+ * eliminating duplicate or orphaned rows.
+ */
+function hasAttachmentDelegate(db: PrismaDbClient): boolean {
+  const candidate = (db as unknown as { attachment?: { deleteMany?: unknown; findFirst?: unknown } }).attachment;
+  return Boolean(candidate && typeof candidate.deleteMany === "function" && typeof candidate.findFirst === "function");
+}
+
+function isMissingAttachmentsTableError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const rec = err as { code?: unknown; message?: unknown; meta?: { code?: unknown; message?: unknown } };
+  const code = typeof rec.code === "string" ? rec.code : "";
+  const metaCode = typeof rec.meta?.code === "string" ? rec.meta.code : "";
+  const msg = `${typeof rec.message === "string" ? rec.message : ""} ${typeof rec.meta?.message === "string" ? rec.meta.message : ""}`;
+  return (
+    code === "P2021" ||
+    metaCode === "1146" ||
+    /doesn't exist|does not exist|ER_NO_SUCH_TABLE|1146/i.test(msg)
+  );
+}
+
+interface RawAttachmentRow {
+  id: number | bigint;
+  storageKey: string;
+  fileName: string;
+  fileExtension: string;
+  mimeType: string;
+  fileSizeBytes: number | bigint;
+  content: Buffer | Uint8Array;
+  createdAt: Date | string;
+}
+
+function mapRawAttachmentRow(row: RawAttachmentRow): StoredAttachmentContent {
+  return {
+    id: Number(row.id),
+    storageKey: row.storageKey,
+    fileName: row.fileName,
+    fileExtension: row.fileExtension,
+    mimeType: row.mimeType,
+    fileSizeBytes: Number(row.fileSizeBytes),
+    buffer: Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content),
+    createdAt: row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
+  };
+}
+
 export async function replaceAttachmentForRecord(
   db: PrismaDbClient,
   params: {
@@ -206,15 +255,54 @@ export async function replaceAttachmentForRecord(
     uploadedBy?: number | null;
   }
 ): Promise<{ id: number; storageKey: string; fileSizeBytes: number }> {
-  await db.attachment.deleteMany({
+  if (!hasAttachmentDelegate(db)) {
+    throw new AppError(
+      "SERVICE_UNAVAILABLE",
+      "Database attachment client is out of date. Run 'npx prisma generate && npx prisma migrate deploy' in campusdesk-api and restart the server."
+    );
+  }
+
+  const storageKey =
+    params.storageKey || generateAttachmentStorageKey(`${params.module}-${params.recordId}`, params.fileExtension);
+
+  const existingRows = await db.attachment.findMany({
     where: {
       module: params.module,
       recordId: params.recordId,
     },
+    select: { id: true },
+    orderBy: { id: "asc" },
   });
 
-  const storageKey =
-    params.storageKey || generateAttachmentStorageKey(`${params.module}-${params.recordId}`, params.fileExtension);
+  if (existingRows.length > 0) {
+    const primaryId = existingRows[0].id;
+    if (existingRows.length > 1) {
+      await db.attachment.deleteMany({
+        where: {
+          id: { in: existingRows.slice(1).map((r) => r.id) },
+        },
+      });
+    }
+
+    const updated = await db.attachment.update({
+      where: { id: primaryId },
+      data: {
+        storageKey,
+        fileName: params.fileName.slice(0, 250),
+        fileExtension: params.fileExtension.slice(0, 20),
+        mimeType: params.mimeType.slice(0, 120),
+        fileSizeBytes: params.buffer.length,
+        content: params.buffer,
+        uploadedBy: params.uploadedBy ?? null,
+      },
+      select: {
+        id: true,
+        storageKey: true,
+        fileSizeBytes: true,
+      },
+    });
+    return updated;
+  }
 
   const created = await db.attachment.create({
     data: {
@@ -243,21 +331,47 @@ export async function findAttachmentByRecord(
   module: AttachmentModule,
   recordId: number
 ): Promise<StoredAttachmentContent | null> {
-  const row = await db.attachment.findFirst({
-    where: { module, recordId },
-    orderBy: { id: "desc" },
-  });
-  if (!row) return null;
-  return {
-    id: row.id,
-    storageKey: row.storageKey,
-    fileName: row.fileName,
-    fileExtension: row.fileExtension,
-    mimeType: row.mimeType,
-    fileSizeBytes: row.fileSizeBytes,
-    buffer: Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content),
-    createdAt: row.createdAt,
-  };
+  try {
+    if (hasAttachmentDelegate(db)) {
+      const row = await db.attachment.findFirst({
+        where: { module, recordId },
+        orderBy: { id: "desc" },
+      });
+      if (!row) return null;
+      return {
+        id: row.id,
+        storageKey: row.storageKey,
+        fileName: row.fileName,
+        fileExtension: row.fileExtension,
+        mimeType: row.mimeType,
+        fileSizeBytes: row.fileSizeBytes,
+        buffer: Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content),
+        createdAt: row.createdAt,
+      };
+    }
+
+    const rows = await db.$queryRaw<RawAttachmentRow[]>`
+      SELECT
+        id,
+        storage_key AS storageKey,
+        file_name AS fileName,
+        file_extension AS fileExtension,
+        mime_type AS mimeType,
+        file_size_bytes AS fileSizeBytes,
+        content,
+        created_at AS createdAt
+      FROM attachments
+      WHERE module = ${module} AND record_id = ${recordId}
+      ORDER BY id DESC
+      LIMIT 1
+    `;
+    return rows.length > 0 ? mapRawAttachmentRow(rows[0]) : null;
+  } catch (err) {
+    if (isMissingAttachmentsTableError(err)) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function findAttachmentByStorageKey(
@@ -265,20 +379,45 @@ export async function findAttachmentByStorageKey(
   module: AttachmentModule,
   storageKey: string
 ): Promise<StoredAttachmentContent | null> {
-  const row = await db.attachment.findFirst({
-    where: { module, storageKey },
-  });
-  if (!row) return null;
-  return {
-    id: row.id,
-    storageKey: row.storageKey,
-    fileName: row.fileName,
-    fileExtension: row.fileExtension,
-    mimeType: row.mimeType,
-    fileSizeBytes: row.fileSizeBytes,
-    buffer: Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content),
-    createdAt: row.createdAt,
-  };
+  try {
+    if (hasAttachmentDelegate(db)) {
+      const row = await db.attachment.findFirst({
+        where: { module, storageKey },
+      });
+      if (!row) return null;
+      return {
+        id: row.id,
+        storageKey: row.storageKey,
+        fileName: row.fileName,
+        fileExtension: row.fileExtension,
+        mimeType: row.mimeType,
+        fileSizeBytes: row.fileSizeBytes,
+        buffer: Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content),
+        createdAt: row.createdAt,
+      };
+    }
+
+    const rows = await db.$queryRaw<RawAttachmentRow[]>`
+      SELECT
+        id,
+        storage_key AS storageKey,
+        file_name AS fileName,
+        file_extension AS fileExtension,
+        mime_type AS mimeType,
+        file_size_bytes AS fileSizeBytes,
+        content,
+        created_at AS createdAt
+      FROM attachments
+      WHERE module = ${module} AND storage_key = ${storageKey}
+      LIMIT 1
+    `;
+    return rows.length > 0 ? mapRawAttachmentRow(rows[0]) : null;
+  } catch (err) {
+    if (isMissingAttachmentsTableError(err)) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function deleteAttachmentsForRecord(
@@ -286,7 +425,45 @@ export async function deleteAttachmentsForRecord(
   module: AttachmentModule,
   recordId: number
 ): Promise<void> {
-  await db.attachment.deleteMany({
-    where: { module, recordId },
-  });
+  try {
+    if (hasAttachmentDelegate(db)) {
+      await db.attachment.deleteMany({
+        where: { module, recordId },
+      });
+      return;
+    }
+    await db.$executeRaw`DELETE FROM attachments WHERE module = ${module} AND record_id = ${recordId}`;
+  } catch (err) {
+    if (isMissingAttachmentsTableError(err)) {
+      console.warn(`[Attachments] Skipping attachment cleanup for ${module}#${recordId}: attachments table not migrated yet.`);
+      return;
+    }
+    throw err;
+  }
+}
+
+export async function deleteAttachmentsForRecords(
+  db: PrismaDbClient,
+  module: AttachmentModule,
+  recordIds: number[]
+): Promise<void> {
+  if (recordIds.length === 0) return;
+  try {
+    if (hasAttachmentDelegate(db)) {
+      await db.attachment.deleteMany({
+        where: {
+          module,
+          recordId: { in: recordIds },
+        },
+      });
+      return;
+    }
+    await db.$executeRaw`DELETE FROM attachments WHERE module = ${module} AND record_id IN (${Prisma.join(recordIds)})`;
+  } catch (err) {
+    if (isMissingAttachmentsTableError(err)) {
+      console.warn(`[Attachments] Skipping batch attachment cleanup for ${module}: attachments table not migrated yet.`);
+      return;
+    }
+    throw err;
+  }
 }

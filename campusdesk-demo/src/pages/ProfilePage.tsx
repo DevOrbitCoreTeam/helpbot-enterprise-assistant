@@ -59,6 +59,7 @@ export const ProfilePage: React.FC = () => {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [photoStatusMsg, setPhotoStatusMsg] = useState("");
+  const [removePhotoDialogOpen, setRemovePhotoDialogOpen] = useState(false);
 
   // Student ID Card modal state
   const [idCardOpen, setIdCardOpen] = useState(false);
@@ -151,6 +152,8 @@ export const ProfilePage: React.FC = () => {
       await removeProfilePhoto();
       await refetch();
       setPhotoStatusMsg("");
+      setRemovePhotoDialogOpen(false);
+      setSuccessMsg("Profile photo removed.");
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : "Failed to remove profile photo.");
     } finally {
@@ -305,7 +308,7 @@ export const ProfilePage: React.FC = () => {
                         type="button"
                         className="profile-remove-btn"
                         disabled={photoBusy}
-                        onClick={handleRemovePhoto}
+                        onClick={() => setRemovePhotoDialogOpen(true)}
                       >
                         Remove
                       </button>
@@ -827,6 +830,21 @@ export const ProfilePage: React.FC = () => {
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={removePhotoDialogOpen}
+        title="Remove Profile Photo"
+        description="Are you sure you want to remove your profile photo? Your profile details will remain intact."
+        confirmLabel="Remove Photo"
+        cancelLabel="Cancel"
+        loadingText="Removing..."
+        danger
+        busy={photoBusy}
+        onConfirm={handleRemovePhoto}
+        onCancel={() => {
+          if (!photoBusy) setRemovePhotoDialogOpen(false);
+        }}
+      />
 
       <ConfirmDialog
         open={submitDialogOpen}

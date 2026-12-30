@@ -108,6 +108,27 @@ export function toSafeGraphQLError(
     };
   }
 
+  if (unwrapped && typeof unwrapped === "object") {
+    const prismaCode = (unwrapped as { code?: unknown }).code;
+    if (prismaCode === "P2025") {
+      return {
+        message: "The requested record was not found or was already deleted.",
+        locations: formattedError.locations,
+        path: formattedError.path,
+        extensions: { code: "NOT_FOUND" },
+      };
+    }
+    if (prismaCode === "P2003") {
+      return {
+        message: "This record cannot be deleted because other records still reference it.",
+        locations: formattedError.locations,
+        path: formattedError.path,
+        extensions: { code: "CONFLICT" },
+      };
+    }
+  }
+
+  console.error("[GraphQL] Unexpected internal error:", unwrapped);
   return {
     message: "An unexpected internal error occurred.",
     extensions: { code: "INTERNAL_SERVER_ERROR" },

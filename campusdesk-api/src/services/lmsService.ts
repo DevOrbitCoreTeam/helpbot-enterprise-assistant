@@ -1,7 +1,6 @@
-import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Prisma, type PrismaClient, type SubmissionStatus } from "@prisma/client";
+import { Prisma, type MaterialKind, type PrismaClient, type SubmissionStatus } from "@prisma/client";
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import { AppError } from "../security/errors.js";
@@ -1144,6 +1143,90 @@ export async function updateCourseMaterial(
   };
 }
 
+export async function replaceCourseMaterialFile(
+  prisma: PrismaClient,
+  config: AppConfig,
+  user: AuthenticatedUser,
+  params: {
+    materialId: number;
+    originalName: string;
+    mimeType: string;
+    buffer: Buffer;
+  }
+) {
+  const existing = await prisma.courseMaterial.findUnique({ where: { id: params.materialId } });
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Study material not found.");
+  }
+  await assertCourseAccess(prisma, user, existing.courseId, "manage");
+
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: [".pdf", ".png", ".jpg", ".jpeg", ".webp"],
+    maxSizeMb: config.maxMaterialMb,
+    label: "Study material",
+  });
+  const materialKind: MaterialKind = validated.fileExtension === ".pdf" ? "pdf" : "image";
+  const totalPages = materialKind === "pdf" ? estimatePdfPageCount(validated.buffer) : 1;
+  const storageKey = generateAttachmentStorageKey(`mat-c${existing.courseId}`, validated.fileExtension);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await replaceAttachmentForRecord(tx, {
+      module: "course_material",
+      recordId: existing.id,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: user.id,
+    });
+
+    const mat = await tx.courseMaterial.update({
+      where: { id: existing.id },
+      data: {
+        kind: materialKind,
+        fileName: validated.fileName,
+        storedPath: storageKey,
+        mimeType: validated.mimeType,
+        fileSizeBytes: validated.fileSizeBytes,
+        totalPages,
+      },
+      include: { uploader: { select: { fullName: true } } },
+    });
+
+    await recordAuditLog(tx, {
+      actorUserId: user.id,
+      action: "COURSE_MATERIAL_FILE_REPLACED",
+      entity: "course_material",
+      entityId: mat.id,
+      metadata: { courseId: existing.courseId, fileName: mat.fileName, kind: materialKind, totalPages },
+    });
+    return mat;
+  });
+
+  return {
+    id: updated.id,
+    courseId: updated.courseId,
+    title: updated.title,
+    description: updated.description,
+    kind: updated.kind,
+    fileName: updated.fileName,
+    mimeType: updated.mimeType,
+    fileSizeBytes: updated.fileSizeBytes,
+    totalPages: updated.totalPages,
+    isPublished: updated.isPublished,
+    uploadedByName: updated.uploader.fullName,
+    createdAt: updated.createdAt.toISOString(),
+    updatedAt: updated.updatedAt.toISOString(),
+    myProgress: null,
+    averageProgressPercent: 0,
+    studentsStartedCount: 0,
+  };
+}
+
 export async function deleteCourseMaterial(
   prisma: PrismaClient,
   config: AppConfig,
@@ -1599,6 +1682,56 @@ export async function submitAssignmentWithPdf(
     writtenResponse: result.writtenResponse,
     submissionFileName: result.submissionFileName,
     submittedAt: result.submittedAt.toISOString(),
+  };
+}
+
+export async function removeSubmissionAttachment(
+  prisma: PrismaClient,
+  _config: AppConfig,
+  student: AuthenticatedUser,
+  activityId: number
+) {
+  const activity = await prisma.courseActivity.findUnique({ where: { id: activityId } });
+  if (!activity || !activity.isPublished) {
+    throw new AppError("NOT_FOUND", "Published assignment not found.");
+  }
+  await assertCourseAccess(prisma, student, activity.courseId, "read");
+
+  const existing = await prisma.activitySubmission.findUnique({
+    where: { activityId_studentId: { activityId, studentId: student.id } },
+  });
+  if (!existing || !existing.submissionFileName) {
+    throw new AppError("NOT_FOUND", "Submission attachment not found.");
+  }
+  if (existing.status === "Graded") {
+    throw new AppError("CONFLICT", "Cannot remove attachment from a graded submission.");
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "assignment_submission", existing.id);
+    const row = await tx.activitySubmission.update({
+      where: { id: existing.id },
+      data: {
+        submissionFileName: null,
+        submissionStoredPath: null,
+        submissionSizeBytes: null,
+        submissionMimeType: null,
+      },
+    });
+    await recordAuditLog(tx, {
+      actorUserId: student.id,
+      action: "ASSIGNMENT_SUBMISSION_FILE_REMOVED",
+      entity: "activity_submission",
+      entityId: existing.id,
+      metadata: { activityId },
+    });
+    return row;
+  });
+
+  return {
+    removed: true,
+    id: updated.id,
+    activityId: updated.activityId,
   };
 }
 

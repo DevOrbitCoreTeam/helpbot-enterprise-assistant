@@ -69,7 +69,7 @@ if [ "$MYSQL_CONNECTED" -eq 1 ]; then
       echo "[CampusDesk] Installing/repairing campusdesk-api packages..."
       npm install
     fi
-    if [ ! -f "node_modules/.prisma/client/schema.prisma" ] || ! node -e "const { PrismaClient } = require('@prisma/client'); new PrismaClient();" >/dev/null 2>&1; then
+    if [ ! -f "node_modules/.prisma/client/schema.prisma" ] || ! cmp -s "prisma/schema.prisma" "node_modules/.prisma/client/schema.prisma" || ! node -e "const { PrismaClient } = require('@prisma/client'); const p = new PrismaClient(); if (!p.attachment) process.exit(1);" >/dev/null 2>&1; then
       echo "[CampusDesk] Generating Prisma Client..."
       npx prisma generate
     fi

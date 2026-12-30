@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import multer from "multer";
 import type { PrismaClient } from "@prisma/client";
 import type { AppConfig } from "../config/env.js";
@@ -26,14 +26,38 @@ function sendAttachmentBuffer(
   res.setHeader("Content-Type", params.mimeType || "application/octet-stream");
   res.setHeader("Content-Length", String(params.buffer.length));
   res.setHeader("X-Content-Type-Options", "nosniff");
-  if (params.cacheControl) {
-    res.setHeader("Cache-Control", params.cacheControl);
-  }
+  res.setHeader("Cache-Control", params.cacheControl || "private, no-store");
   res.setHeader(
     "Content-Disposition",
     `${params.download ? "attachment" : "inline"}; filename="${safeAsciiName}"; filename*=UTF-8''${encodedName}`
   );
   res.status(200).send(params.buffer);
+}
+
+function withSingleFileUpload(
+  uploader: multer.Multer,
+  maxSizeMb: number,
+  label: string
+): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction) => {
+    uploader.single("file")(req, res, (err: unknown) => {
+      if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
+        res.status(413).json({
+          error: `${label} exceeds maximum size of ${maxSizeMb} MB.`,
+          code: "PAYLOAD_TOO_LARGE",
+        });
+        return;
+      }
+      if (err) {
+        res.status(400).json({
+          error: `Invalid ${label.toLowerCase()} upload request.`,
+          code: "BAD_USER_INPUT",
+        });
+        return;
+      }
+      next();
+    });
+  };
 }
 
 export function createRestRouter(prisma: PrismaClient, config: AppConfig): Router {
@@ -100,9 +124,13 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     });
   });
 
+  /* ==========================================================================
+     Academic Library PDF Upload, Replace & Download
+     ========================================================================== */
+
   router.post(
     "/library/upload",
-    upload.single("file"),
+    withSingleFileUpload(upload, config.maxPdfMb, "Library PDF"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -133,9 +161,78 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     }
   );
 
+  const handleReplaceLibraryBookFile = async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const actor = requirePermission(user, "library.edit");
+
+      const bookId = Number.parseInt(String(req.params.bookId), 10);
+      if (!Number.isFinite(bookId) || bookId <= 0) {
+        throw new AppError("BAD_USER_INPUT", "Invalid library book ID.");
+      }
+      if (!req.file) {
+        throw new AppError("BAD_USER_INPUT", "Replacement PDF file is required.");
+      }
+
+      const updated = await libraryService.replaceLibraryBookFile(prisma, config, actor, bookId, {
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        buffer: req.file.buffer,
+      });
+      res.status(200).json(updated);
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to replace library material file." });
+    }
+  };
+
+  router.put(
+    "/library/:bookId/file",
+    withSingleFileUpload(upload, config.maxPdfMb, "Library PDF"),
+    handleReplaceLibraryBookFile
+  );
+  router.post(
+    "/library/:bookId/file",
+    withSingleFileUpload(upload, config.maxPdfMb, "Library PDF"),
+    handleReplaceLibraryBookFile
+  );
+
+  router.get("/library/:bookId/file", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      requirePermission(user, "library.view");
+
+      const bookId = Number.parseInt(String(req.params.bookId), 10);
+      if (!Number.isFinite(bookId) || bookId <= 0) {
+        throw new AppError("BAD_USER_INPUT", "Invalid library book ID.");
+      }
+
+      const { buffer, fileName, mimeType } = await libraryService.resolveLibraryBookFile(
+        prisma,
+        config,
+        bookId
+      );
+      const download = req.query.download === "true" || req.query.download === "1";
+      sendAttachmentBuffer(res, { buffer, fileName, mimeType, download });
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to serve library document." });
+    }
+  });
+
+  /* ==========================================================================
+     Notice Board Attachments (Upload, Replace, Delete & Download)
+     ========================================================================== */
+
   router.post(
     "/notices/:noticeId/attachment",
-    upload.single("file"),
+    withSingleFileUpload(upload, config.maxPdfMb, "Notice attachment"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -165,6 +262,27 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     }
   );
 
+  router.delete("/notices/:noticeId/attachment", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const actor = requireAnyPermission(user, "notices.edit", "notices.delete");
+
+      const noticeId = Number.parseInt(String(req.params.noticeId), 10);
+      if (!Number.isFinite(noticeId) || noticeId <= 0) {
+        throw new AppError("BAD_USER_INPUT", "Invalid notice ID.");
+      }
+
+      const updated = await noticeService.removeNoticeAttachment(prisma, config, actor, noticeId);
+      res.status(200).json(updated);
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to remove notice attachment." });
+    }
+  });
+
   router.get("/notices/:noticeId/attachment", async (req: Request, res: Response) => {
     try {
       const user = await resolveUserFromRequest(req, prisma, config);
@@ -192,54 +310,13 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     }
   });
 
-  router.get("/library/:bookId/file", async (req: Request, res: Response) => {
-    try {
-      const user = await resolveUserFromRequest(req, prisma, config);
-      requirePermission(user, "library.view");
-
-      const bookId = Number.parseInt(String(req.params.bookId), 10);
-      if (!Number.isFinite(bookId) || bookId <= 0) {
-        throw new AppError("BAD_USER_INPUT", "Invalid library book ID.");
-      }
-
-      const { buffer, fileName, mimeType } = await libraryService.resolveLibraryBookFile(
-        prisma,
-        config,
-        bookId
-      );
-      const download = req.query.download === "true" || req.query.download === "1";
-      sendAttachmentBuffer(res, { buffer, fileName, mimeType, download });
-    } catch (err) {
-      if (err instanceof AppError) {
-        res.status(err.httpStatus).json({ error: err.message, code: err.code });
-        return;
-      }
-      res.status(500).json({ error: "Failed to serve library document." });
-    }
-  });
-
   /* ==========================================================================
      LMS: Course Study Materials (PDF & Images)
      ========================================================================== */
 
   router.post(
     "/courses/:courseId/materials",
-    (req: Request, res: Response, next) => {
-      materialUpload.single("file")(req, res, (err: unknown) => {
-        if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
-          res.status(413).json({
-            error: `Study material exceeds maximum size of ${config.maxMaterialMb} MB.`,
-            code: "BAD_USER_INPUT",
-          });
-          return;
-        }
-        if (err) {
-          res.status(400).json({ error: "Invalid study material upload request." });
-          return;
-        }
-        next();
-      });
-    },
+    withSingleFileUpload(materialUpload, config.maxMaterialMb, "Study material"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -279,6 +356,46 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     }
   );
 
+  const handleReplaceCourseMaterialFile = async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const actor = requirePermission(user, "courses.manage_materials");
+
+      const materialId = Number.parseInt(String(req.params.materialId), 10);
+      if (!Number.isFinite(materialId) || materialId <= 0) {
+        throw new AppError("BAD_USER_INPUT", "Invalid study material ID.");
+      }
+      if (!req.file) {
+        throw new AppError("BAD_USER_INPUT", "Replacement study material file is required.");
+      }
+
+      const updated = await lmsService.replaceCourseMaterialFile(prisma, config, actor, {
+        materialId,
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        buffer: req.file.buffer,
+      });
+      res.status(200).json(updated);
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to replace course study material file." });
+    }
+  };
+
+  router.put(
+    "/courses/materials/:materialId/file",
+    withSingleFileUpload(materialUpload, config.maxMaterialMb, "Study material"),
+    handleReplaceCourseMaterialFile
+  );
+  router.post(
+    "/courses/materials/:materialId/file",
+    withSingleFileUpload(materialUpload, config.maxMaterialMb, "Study material"),
+    handleReplaceCourseMaterialFile
+  );
+
   router.get("/courses/materials/:materialId/file", async (req: Request, res: Response) => {
     try {
       const user = await resolveUserFromRequest(req, prisma, config);
@@ -312,22 +429,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/assignments/:activityId/handout",
-    (req: Request, res: Response, next) => {
-      assignmentPdfUpload.single("file")(req, res, (err: unknown) => {
-        if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
-          res.status(413).json({
-            error: `Assignment PDF exceeds maximum size of ${config.maxAssignmentPdfMb} MB.`,
-            code: "BAD_USER_INPUT",
-          });
-          return;
-        }
-        if (err) {
-          res.status(400).json({ error: "Invalid assignment handout upload request." });
-          return;
-        }
-        next();
-      });
-    },
+    withSingleFileUpload(assignmentPdfUpload, config.maxAssignmentPdfMb, "Assignment PDF"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -408,22 +510,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/assignments/:activityId/submit",
-    (req: Request, res: Response, next) => {
-      assignmentPdfUpload.single("file")(req, res, (err: unknown) => {
-        if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
-          res.status(413).json({
-            error: `Submission PDF exceeds maximum size of ${config.maxAssignmentPdfMb} MB.`,
-            code: "BAD_USER_INPUT",
-          });
-          return;
-        }
-        if (err) {
-          res.status(400).json({ error: "Invalid assignment submission upload request." });
-          return;
-        }
-        next();
-      });
-    },
+    withSingleFileUpload(assignmentPdfUpload, config.maxAssignmentPdfMb, "Submission PDF"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -470,6 +557,27 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
     }
   );
 
+  router.delete("/assignments/:activityId/submission/file", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const actor = requirePermission(user, "courses.submit_activities");
+
+      const activityId = Number.parseInt(String(req.params.activityId), 10);
+      if (!Number.isFinite(activityId) || activityId <= 0) {
+        throw new AppError("BAD_USER_INPUT", "Invalid assignment ID.");
+      }
+
+      const result = await lmsService.removeSubmissionAttachment(prisma, config, actor, activityId);
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to remove submission PDF." });
+    }
+  });
+
   router.get("/submissions/:submissionId/file", async (req: Request, res: Response) => {
     try {
       const user = await resolveUserFromRequest(req, prisma, config);
@@ -503,22 +611,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/profile/photo",
-    (req: Request, res: Response, next) => {
-      profilePhotoUpload.single("file")(req, res, (err: unknown) => {
-        if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
-          res.status(413).json({
-            error: `Profile photo exceeds maximum size of ${config.maxProfilePhotoMb} MB.`,
-            code: "BAD_USER_INPUT",
-          });
-          return;
-        }
-        if (err) {
-          res.status(400).json({ error: "Invalid photo upload request." });
-          return;
-        }
-        next();
-      });
-    },
+    withSingleFileUpload(profilePhotoUpload, config.maxProfilePhotoMb, "Profile photo"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);

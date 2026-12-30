@@ -547,12 +547,22 @@ if ((Test-Path $ApiDir) -and $apiModulesMissing) {
   Push-Location $ApiDir; & $npmCmd.Source install; Pop-Location
 }
 if (Test-Path $ApiDir) {
-  $prismaNeedsGenerate = -not (Test-Path (Join-Path $ApiDir "node_modules\.prisma\client\schema.prisma"))
+  $srcSchemaPath = Join-Path $ApiDir "prisma\schema.prisma"
+  $genSchemaPath = Join-Path $ApiDir "node_modules\.prisma\client\schema.prisma"
+  $prismaNeedsGenerate = -not (Test-Path $genSchemaPath)
+  if (-not $prismaNeedsGenerate -and (Test-Path $srcSchemaPath)) {
+    $srcHash = (Get-FileHash -Path $srcSchemaPath -Algorithm SHA256).Hash
+    $genHash = (Get-FileHash -Path $genSchemaPath -Algorithm SHA256).Hash
+    if ($srcHash -ne $genHash) {
+      Write-Host "[CampusDesk] Prisma schema changed since last generate -> regenerating Prisma Client..." -ForegroundColor Yellow
+      $prismaNeedsGenerate = $true
+    }
+  }
   if (-not $prismaNeedsGenerate) {
     $nodeCmdCheck = Get-Command node -ErrorAction SilentlyContinue
     if ($nodeCmdCheck) {
       Push-Location $ApiDir
-      & $nodeCmdCheck.Source -e "const { PrismaClient } = require('@prisma/client'); new PrismaClient();" *> $null
+      & $nodeCmdCheck.Source -e "const { PrismaClient } = require('@prisma/client'); const p = new PrismaClient(); if (!p.attachment) process.exit(1);" *> $null
       if ($LASTEXITCODE -ne 0) { $prismaNeedsGenerate = $true }
       Pop-Location
     }

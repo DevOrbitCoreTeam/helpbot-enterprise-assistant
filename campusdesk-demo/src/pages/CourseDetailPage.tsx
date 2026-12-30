@@ -11,6 +11,7 @@ import {
   FileText,
   GraduationCap,
   Image as ImageIcon,
+  Pencil,
   Plus,
   Trash2,
   Upload,
@@ -32,6 +33,8 @@ import {
   fetchSubmissionPdfBlobUrl,
   fetchSubmissionPdfBuffer,
   removeAssignmentHandoutFile,
+  removeSubmissionAttachment,
+  replaceCourseMaterialFile,
   submitAssignmentPdfForm,
   uploadAssignmentHandoutFile,
   uploadCourseMaterialFile,
@@ -182,6 +185,18 @@ export const CourseDetailPage: React.FC = () => {
   const [viewingMaterial, setViewingMaterial] = useState<ViewableMaterial | null>(null);
   const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const [materialToDelete, setMaterialToDelete] = useState<CourseMaterial | null>(null);
+  const [editingMaterialId, setEditingMaterialId] = useState<number | null>(null);
+  const [editMatTitle, setEditMatTitle] = useState("");
+  const [editMatDescription, setEditMatDescription] = useState("");
+  const [editMatFile, setEditMatFile] = useState<File | null>(null);
+  const [savingMaterialEdit, setSavingMaterialEdit] = useState(false);
+  const [busyMaterialId, setBusyMaterialId] = useState<number | null>(null);
+  const [busyHandoutActivityId, setBusyHandoutActivityId] = useState<number | null>(null);
+  const [handoutToDelete, setHandoutToDelete] = useState<CourseActivity | null>(null);
+  const [removingHandout, setRemovingHandout] = useState(false);
+  const [submissionFileToDelete, setSubmissionFileToDelete] = useState<CourseActivity | null>(null);
+  const [removingSubmissionFile, setRemovingSubmissionFile] = useState(false);
+  const [submissionInputKeys, setSubmissionInputKeys] = useState<Record<number, number>>({});
 
   // Assignment creation & submission state
   const [showNewActivity, setShowNewActivity] = useState(false);
@@ -282,9 +297,58 @@ export const CourseDetailPage: React.FC = () => {
     }
   };
 
-  const handleToggleMaterialPublish = async (m: CourseMaterial) => {
+  const startEditMaterial = (m: CourseMaterial) => {
+    setEditingMaterialId(m.id);
+    setEditMatTitle(m.title);
+    setEditMatDescription(m.description || "");
+    setEditMatFile(null);
     setError("");
     setSuccessMsg("");
+  };
+
+  const handleSaveMaterialEdit = async (e: React.FormEvent, m: CourseMaterial) => {
+    e.preventDefault();
+    if (savingMaterialEdit) return;
+    if (editMatTitle.trim().length < 2) {
+      setError("Material title must be at least 2 characters.");
+      return;
+    }
+    setError("");
+    setSuccessMsg("");
+    setSavingMaterialEdit(true);
+    try {
+      await updateMaterialMutation({
+        variables: {
+          materialId: m.id,
+          input: {
+            title: editMatTitle.trim(),
+            description: editMatDescription.trim(),
+          },
+        },
+      });
+      if (editMatFile) {
+        await replaceCourseMaterialFile(m.id, editMatFile);
+      }
+      setEditingMaterialId(null);
+      setEditMatFile(null);
+      setSuccessMsg(
+        editMatFile
+          ? `Updated "${editMatTitle.trim()}" and replaced file.`
+          : `Updated "${editMatTitle.trim()}".`
+      );
+      await refetchMaterials();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update study material.");
+    } finally {
+      setSavingMaterialEdit(false);
+    }
+  };
+
+  const handleToggleMaterialPublish = async (m: CourseMaterial) => {
+    if (busyMaterialId === m.id) return;
+    setError("");
+    setSuccessMsg("");
+    setBusyMaterialId(m.id);
     try {
       await updateMaterialMutation({
         variables: {
@@ -298,6 +362,8 @@ export const CourseDetailPage: React.FC = () => {
       await refetchMaterials();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update material.");
+    } finally {
+      setBusyMaterialId(null);
     }
   };
 
@@ -364,6 +430,7 @@ export const CourseDetailPage: React.FC = () => {
   };
 
   const handleSubmitAssignment = async (act: CourseActivity) => {
+    if (submittingActivityId === act.id) return;
     setError("");
     setSuccessMsg("");
     setSubmittingActivityId(act.id);
@@ -374,12 +441,30 @@ export const CourseDetailPage: React.FC = () => {
         file: submissionFiles[act.id] ?? null,
       });
       setSubmissionFiles((prev) => ({ ...prev, [act.id]: null }));
+      setSubmissionInputKeys((prev) => ({ ...prev, [act.id]: (prev[act.id] || 0) + 1 }));
       setSuccessMsg(`Assignment "${act.title}" submitted successfully.`);
       await refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Assignment submission failed.");
     } finally {
       setSubmittingActivityId(null);
+    }
+  };
+
+  const handleConfirmRemoveSubmissionFile = async () => {
+    if (!submissionFileToDelete || removingSubmissionFile) return;
+    setError("");
+    setSuccessMsg("");
+    setRemovingSubmissionFile(true);
+    try {
+      await removeSubmissionAttachment(submissionFileToDelete.id);
+      setSubmissionFileToDelete(null);
+      setSuccessMsg("Submitted PDF attachment removed.");
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove submission PDF.");
+    } finally {
+      setRemovingSubmissionFile(false);
     }
   };
 
@@ -403,14 +488,36 @@ export const CourseDetailPage: React.FC = () => {
     });
   };
 
-  const handleRemoveHandout = async (activityId: number) => {
+  const handleReplaceHandoutFile = async (activityId: number, file: File | null) => {
+    if (!file || busyHandoutActivityId === activityId) return;
     setError("");
+    setSuccessMsg("");
+    setBusyHandoutActivityId(activityId);
     try {
-      await removeAssignmentHandoutFile(activityId);
+      await uploadAssignmentHandoutFile(activityId, file);
+      setSuccessMsg("Assignment handout PDF saved.");
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload assignment handout PDF.");
+    } finally {
+      setBusyHandoutActivityId(null);
+    }
+  };
+
+  const handleConfirmRemoveHandout = async () => {
+    if (!handoutToDelete || removingHandout) return;
+    setError("");
+    setSuccessMsg("");
+    setRemovingHandout(true);
+    try {
+      await removeAssignmentHandoutFile(handoutToDelete.id);
+      setHandoutToDelete(null);
       setSuccessMsg("Assignment handout PDF removed.");
       await refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not remove handout PDF.");
+    } finally {
+      setRemovingHandout(false);
     }
   };
 
@@ -755,6 +862,18 @@ export const CourseDetailPage: React.FC = () => {
                               <button
                                 type="button"
                                 className="btn btn-sm"
+                                onClick={() =>
+                                  editingMaterialId === m.id
+                                    ? setEditingMaterialId(null)
+                                    : startEditMaterial(m)
+                                }
+                              >
+                                <Pencil size={13} /> {editingMaterialId === m.id ? "Close" : "Edit / Replace"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={busyMaterialId === m.id}
                                 onClick={() => void handleToggleMaterialPublish(m)}
                               >
                                 {m.isPublished ? "Unpublish" : "Publish"}
@@ -770,6 +889,63 @@ export const CourseDetailPage: React.FC = () => {
                             </>
                           )}
                         </div>
+
+                        {canManageMaterials && editingMaterialId === m.id && (
+                          <form
+                            onSubmit={(e) => void handleSaveMaterialEdit(e, m)}
+                            className="card-subtle"
+                            style={{ marginTop: 10 }}
+                          >
+                            <div className="erp-form-grid">
+                              <label className="erp-field full-span">
+                                <span className="erp-field-label">Material Title *</span>
+                                <input
+                                  className="erp-input"
+                                  value={editMatTitle}
+                                  onChange={(e) => setEditMatTitle(e.target.value)}
+                                  required
+                                />
+                              </label>
+                              <label className="erp-field full-span">
+                                <span className="erp-field-label">Description</span>
+                                <textarea
+                                  className="erp-textarea"
+                                  rows={2}
+                                  value={editMatDescription}
+                                  onChange={(e) => setEditMatDescription(e.target.value)}
+                                />
+                              </label>
+                              <label className="erp-field full-span">
+                                <span className="erp-field-label">
+                                  Replace File (PDF, JPG, PNG, WEBP — optional)
+                                </span>
+                                <input
+                                  type="file"
+                                  className="erp-input"
+                                  accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                                  onChange={(e) => setEditMatFile(e.target.files?.[0] ?? null)}
+                                />
+                              </label>
+                            </div>
+                            <div className="erp-form-actions">
+                              <button
+                                type="submit"
+                                className="btn btn-primary btn-sm"
+                                disabled={savingMaterialEdit}
+                              >
+                                {savingMaterialEdit ? "Saving..." : "Save Changes"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={savingMaterialEdit}
+                                onClick={() => setEditingMaterialId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -926,26 +1102,58 @@ export const CourseDetailPage: React.FC = () => {
                         <p className="erp-prewrap">{act.instructions}</p>
                       ) : null}
 
-                      {act.attachmentFileName && (
-                        <div className="toolbar">
-                          <span className="lms-file-pill">
-                            <FileText size={14} /> Handout: {act.attachmentFileName}{" "}
-                            {formatBytes(act.attachmentSizeBytes)}
-                          </span>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() =>
-                              void handleOpenHandout(act.id, act.attachmentFileName!)
-                            }
-                          >
-                            <Download size={13} /> Open Handout PDF
-                          </button>
+                      {(act.attachmentFileName || canManageAssignments) && (
+                        <div className="toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
+                          {act.attachmentFileName && (
+                            <>
+                              <span className="lms-file-pill">
+                                <FileText size={14} /> Handout: {act.attachmentFileName}{" "}
+                                {formatBytes(act.attachmentSizeBytes)}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() =>
+                                  void handleOpenHandout(act.id, act.attachmentFileName!)
+                                }
+                              >
+                                <Download size={13} /> Open Handout PDF
+                              </button>
+                            </>
+                          )}
                           {canManageAssignments && (
+                            <label
+                              className="btn btn-sm"
+                              style={{
+                                cursor: busyHandoutActivityId === act.id ? "not-allowed" : "pointer",
+                                opacity: busyHandoutActivityId === act.id ? 0.65 : 1,
+                              }}
+                            >
+                              <Upload size={13} />{" "}
+                              {busyHandoutActivityId === act.id
+                                ? "Uploading..."
+                                : act.attachmentFileName
+                                  ? "Replace Handout"
+                                  : "Upload Handout PDF"}
+                              <input
+                                type="file"
+                                accept=".pdf,application/pdf"
+                                style={{ display: "none" }}
+                                disabled={busyHandoutActivityId === act.id}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0] ?? null;
+                                  e.target.value = "";
+                                  void handleReplaceHandoutFile(act.id, file);
+                                }}
+                              />
+                            </label>
+                          )}
+                          {canManageAssignments && act.attachmentFileName && (
                             <button
                               type="button"
                               className="btn btn-sm btn-subtle-danger"
-                              onClick={() => void handleRemoveHandout(act.id)}
+                              disabled={removingHandout || busyHandoutActivityId === act.id}
+                              onClick={() => setHandoutToDelete(act)}
                             >
                               Remove Handout
                             </button>
@@ -981,6 +1189,16 @@ export const CourseDetailPage: React.FC = () => {
                               >
                                 <Download size={13} /> View My PDF
                               </button>
+                              {act.mySubmission.status !== "Graded" && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-subtle-danger"
+                                  disabled={removingSubmissionFile || submittingActivityId === act.id}
+                                  onClick={() => setSubmissionFileToDelete(act)}
+                                >
+                                  <Trash2 size={13} /> Remove PDF
+                                </button>
+                              )}
                             </div>
                           )}
 
@@ -1024,6 +1242,7 @@ export const CourseDetailPage: React.FC = () => {
                                 Upload Submission PDF (PDF only, max 1 file)
                               </span>
                               <input
+                                key={submissionInputKeys[act.id] || 0}
                                 type="file"
                                 accept=".pdf,application/pdf"
                                 className="erp-input"
@@ -1387,6 +1606,44 @@ export const CourseDetailPage: React.FC = () => {
             studentId={analysisStudentId}
             courseId={courseId}
             onClose={() => setAnalysisStudentId(null)}
+          />
+
+          <ConfirmDialog
+            open={Boolean(handoutToDelete)}
+            title="Remove Assignment Handout"
+            description={
+              handoutToDelete
+                ? `Remove "${handoutToDelete.attachmentFileName || "handout PDF"}" from "${handoutToDelete.title}"? The assignment itself will remain.`
+                : ""
+            }
+            confirmLabel="Remove Handout"
+            cancelLabel="Cancel"
+            loadingText="Removing..."
+            danger
+            busy={removingHandout}
+            onConfirm={handleConfirmRemoveHandout}
+            onCancel={() => {
+              if (!removingHandout) setHandoutToDelete(null);
+            }}
+          />
+
+          <ConfirmDialog
+            open={Boolean(submissionFileToDelete)}
+            title="Remove Submitted PDF"
+            description={
+              submissionFileToDelete
+                ? `Remove your submitted PDF "${submissionFileToDelete.mySubmission?.submissionFileName || ""}" from "${submissionFileToDelete.title}"? You can upload a replacement before grading.`
+                : ""
+            }
+            confirmLabel="Remove PDF"
+            cancelLabel="Cancel"
+            loadingText="Removing..."
+            danger
+            busy={removingSubmissionFile}
+            onConfirm={handleConfirmRemoveSubmissionFile}
+            onCancel={() => {
+              if (!removingSubmissionFile) setSubmissionFileToDelete(null);
+            }}
           />
 
           <ConfirmDialog

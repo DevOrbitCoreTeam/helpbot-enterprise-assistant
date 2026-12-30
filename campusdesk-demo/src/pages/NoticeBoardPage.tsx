@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { fetchNoticeAttachmentBlobUrl, fetchNoticeAttachmentBuffer } from "../graphql/client";
+import { deleteNoticeAttachment, fetchNoticeAttachmentBlobUrl, fetchNoticeAttachmentBuffer } from "../graphql/client";
 import {
   AttachmentPreviewModal,
   type AttachmentPreviewTarget,
@@ -106,6 +106,8 @@ export const NoticeBoardPage: React.FC = () => {
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [includeExpired, setIncludeExpired] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<NoticeRecord | null>(null);
+  const [attachmentDeleteTarget, setAttachmentDeleteTarget] = useState<NoticeRecord | null>(null);
+  const [removingAttachment, setRemovingAttachment] = useState(false);
   const [busyAttachmentId, setBusyAttachmentId] = useState<number | null>(null);
   const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
 
@@ -226,6 +228,21 @@ export const NoticeBoardPage: React.FC = () => {
       toast.error(err instanceof Error ? err.message : "Failed to download attachment.");
     } finally {
       setBusyAttachmentId(null);
+    }
+  };
+
+  const confirmDeleteAttachment = async () => {
+    if (!attachmentDeleteTarget || removingAttachment) return;
+    setRemovingAttachment(true);
+    try {
+      await deleteNoticeAttachment(attachmentDeleteTarget.id);
+      toast.success("Notice attachment removed.");
+      setAttachmentDeleteTarget(null);
+      await refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove attachment.");
+    } finally {
+      setRemovingAttachment(false);
     }
   };
 
@@ -525,6 +542,18 @@ export const NoticeBoardPage: React.FC = () => {
                         <Download size={13} aria-hidden="true" />
                         <span>Download</span>
                       </button>
+                      {notice.canManage && canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-subtle-danger"
+                          disabled={busyAttachmentId === notice.id || removingAttachment}
+                          aria-label={`Remove attachment from ${notice.title}`}
+                          onClick={() => setAttachmentDeleteTarget(notice)}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -537,6 +566,21 @@ export const NoticeBoardPage: React.FC = () => {
       <AttachmentPreviewModal
         target={previewTarget}
         onClose={() => setPreviewTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(attachmentDeleteTarget)}
+        title="Remove Attachment"
+        description={`Remove "${attachmentDeleteTarget?.attachmentName || "this attachment"}" from "${attachmentDeleteTarget?.title || ""}"? The notice itself will remain published.`}
+        confirmLabel="Remove Attachment"
+        cancelLabel="Cancel"
+        loadingText="Removing..."
+        danger
+        busy={removingAttachment}
+        onConfirm={confirmDeleteAttachment}
+        onCancel={() => {
+          if (!removingAttachment) setAttachmentDeleteTarget(null);
+        }}
       />
 
       <ConfirmDialog

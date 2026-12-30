@@ -661,6 +661,49 @@ export async function storeNoticeAttachment(
   return serializeNotice(updated, actor);
 }
 
+export async function removeNoticeAttachment(
+  prisma: PrismaClient,
+  _config: AppConfig,
+  actor: AuthenticatedUser,
+  noticeId: number
+) {
+  const existing = await prisma.notice.findUnique({ where: { id: noticeId } });
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Notice not found.");
+  }
+  if (!canActorManageNotice(actor, existing)) {
+    throw new AppError("FORBIDDEN", "You do not have permission to remove attachments from this notice.");
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "notice", noticeId);
+    const row = await tx.notice.update({
+      where: { id: noticeId },
+      data: {
+        attachmentName: null,
+        attachmentPath: null,
+        attachmentMime: null,
+        attachmentBytes: null,
+      },
+      include: {
+        department: { select: { name: true } },
+        course: { select: { code: true, name: true } },
+        creator: { select: { fullName: true, role: true } },
+      },
+    });
+    await recordAuditLog(tx, {
+      actorUserId: actor.id,
+      action: "NOTICE_ATTACHMENT_REMOVED",
+      entity: "notice",
+      entityId: String(noticeId),
+      metadata: { previousAttachmentName: existing.attachmentName },
+    });
+    return row;
+  });
+
+  return serializeNotice(updated, actor);
+}
+
 export async function resolveNoticeAttachment(
   prisma: PrismaClient,
   config: AppConfig,

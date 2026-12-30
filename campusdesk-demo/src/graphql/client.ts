@@ -96,7 +96,7 @@ export const apolloClient = new ApolloClient({
 
 export async function uploadLibraryPdf(formData: FormData): Promise<{ id: number; title: string }> {
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE_URL}/library`, {
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/library/upload`, {
     method: "POST",
     credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -109,10 +109,30 @@ export async function uploadLibraryPdf(formData: FormData): Promise<{ id: number
   return res.json();
 }
 
+export async function replaceLibraryBookFile(
+  bookId: number,
+  file: File
+): Promise<{ id: number; fileName: string; fileSizeBytes: number }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/library/${bookId}/file`, {
+    method: "PUT",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to replace library PDF." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to replace library PDF.");
+  }
+  return payload;
+}
+
 export async function fetchLibraryPdfBlobUrl(bookId: number, download = false): Promise<string> {
   const token = getStoredToken();
   const res = await fetch(
-    `${API_BASE_URL}/library/${bookId}/file${download ? "?download=1" : ""}`,
+    `${API_BASE_URL.replace(/\/+$/, "")}/library/${bookId}/file${download ? "?download=1" : ""}`,
     {
       method: "GET",
       credentials: "include",
@@ -120,7 +140,8 @@ export async function fetchLibraryPdfBlobUrl(bookId: number, download = false): 
     }
   );
   if (!res.ok) {
-    throw new Error("Could not load library PDF document.");
+    const payload = await res.json().catch(() => ({ error: "Could not load library PDF document." }));
+    throw new Error(payload.error || "Could not load library PDF document.");
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
@@ -196,6 +217,29 @@ export async function uploadCourseMaterialFile(
   const payload = await res.json().catch(() => ({ error: "Material upload failed." }));
   if (!res.ok) {
     throw new Error(payload.error || "Failed to upload study material.");
+  }
+  return payload;
+}
+
+export async function replaceCourseMaterialFile(
+  materialId: number,
+  file: File
+): Promise<{ id: number; fileName: string; kind: "pdf" | "image"; totalPages: number }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/courses/materials/${materialId}/file`,
+    {
+      method: "PUT",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    }
+  );
+  const payload = await res.json().catch(() => ({ error: "Failed to replace study material file." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to replace study material file.");
   }
   return payload;
 }
@@ -291,7 +335,8 @@ export async function fetchAssignmentHandoutBlobUrl(
     }
   );
   if (!res.ok) {
-    throw new Error("Could not load assignment handout PDF.");
+    const payload = await res.json().catch(() => ({ error: "Could not load assignment handout PDF." }));
+    throw new Error(payload.error || "Could not load assignment handout PDF.");
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
@@ -328,6 +373,22 @@ export async function submitAssignmentPdfForm(
   return payload;
 }
 
+export async function removeSubmissionAttachment(activityId: number): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/assignments/${activityId}/submission/file`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Failed to remove submission PDF." }));
+    throw new Error(payload.error || "Failed to remove submission PDF.");
+  }
+}
+
 export async function fetchSubmissionPdfBlobUrl(
   submissionId: number,
   download = false
@@ -342,7 +403,8 @@ export async function fetchSubmissionPdfBlobUrl(
     }
   );
   if (!res.ok) {
-    throw new Error("Could not load student submission PDF.");
+    const payload = await res.json().catch(() => ({ error: "Could not load student submission PDF." }));
+    throw new Error(payload.error || "Could not load student submission PDF.");
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
@@ -365,6 +427,20 @@ export async function uploadNoticeAttachment(noticeId: number, file: File): Prom
   return res.json();
 }
 
+export async function deleteNoticeAttachment(noticeId: number): Promise<{ id: number; attachmentName: string | null }> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/notices/${noticeId}/attachment`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Failed to remove notice attachment." }));
+    throw new Error(payload.error || "Failed to remove notice attachment.");
+  }
+  return res.json();
+}
+
 export async function fetchNoticeAttachmentBlobUrl(noticeId: number, download = false): Promise<string> {
   const token = getStoredToken();
   const res = await fetch(
@@ -376,7 +452,8 @@ export async function fetchNoticeAttachmentBlobUrl(noticeId: number, download = 
     }
   );
   if (!res.ok) {
-    throw new Error("Could not load notice attachment.");
+    const payload = await res.json().catch(() => ({ error: "Could not load notice attachment." }));
+    throw new Error(payload.error || "Could not load notice attachment.");
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);

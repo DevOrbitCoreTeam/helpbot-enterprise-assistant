@@ -1,9 +1,16 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
+import { Eye, FileText, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { uploadNoticeAttachment } from "../graphql/client";
+import {
+  apolloClient,
+  deleteNoticeAttachment,
+  fetchNoticeAttachmentBlobUrl,
+  fetchNoticeAttachmentBuffer,
+  uploadNoticeAttachment,
+} from "../graphql/client";
 import {
   COURSES_QUERY,
   CREATE_NOTICE_MUTATION,
@@ -12,6 +19,11 @@ import {
   NOTICES_QUERY,
   UPDATE_NOTICE_MUTATION,
 } from "../graphql/operations";
+import {
+  AttachmentPreviewModal,
+  type AttachmentPreviewTarget,
+} from "../components/AttachmentPreviewModal";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   canAccessAllDepartments,
   formatAssignedDepartmentLabel,
@@ -54,8 +66,15 @@ export const NoticeFormPage: React.FC = () => {
   const [isPinned, setIsPinned] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [existingAttachment, setExistingAttachment] = useState<string | null>(null);
+  const [existingAttachmentMime, setExistingAttachmentMime] = useState<string | null>(null);
+  const [existingAttachmentBytes, setExistingAttachmentBytes] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [removingAttachment, setRemovingAttachment] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const createdNoticeIdRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { data: deptData } = useQuery<{
     departments: Array<{ id: number; code?: string; name: string }>;
@@ -76,12 +95,8 @@ export const NoticeFormPage: React.FC = () => {
     }
   );
 
-  const [createNotice] = useMutation(CREATE_NOTICE_MUTATION, {
-    refetchQueries: [{ query: NOTICES_QUERY }],
-  });
-  const [updateNotice] = useMutation(UPDATE_NOTICE_MUTATION, {
-    refetchQueries: [{ query: NOTICES_QUERY }],
-  });
+  const [createNotice] = useMutation(CREATE_NOTICE_MUTATION);
+  const [updateNotice] = useMutation(UPDATE_NOTICE_MUTATION);
 
   useEffect(() => {
     if (!isEdit && user?.departmentId && !canSelectDepartment) {
@@ -101,6 +116,8 @@ export const NoticeFormPage: React.FC = () => {
     setExpiresAt(toDateInputValue(n.expiresAt));
     setIsPinned(Boolean(n.isPinned));
     setExistingAttachment(n.attachmentName || null);
+    setExistingAttachmentMime(n.attachmentMime || null);
+    setExistingAttachmentBytes(n.attachmentBytes ?? null);
   }, [existingData]);
 
   const effectiveDepartmentId = canSelectDepartment
@@ -132,8 +149,51 @@ export const NoticeFormPage: React.FC = () => {
     }
   };
 
+  const activeNoticeId = noticeId ?? createdNoticeIdRef.current;
+
+  const handlePreviewExisting = () => {
+    if (!activeNoticeId || !existingAttachment) return;
+    setPreviewTarget({
+      title: title || "Notice Attachment",
+      fileName: existingAttachment,
+      mimeType: existingAttachmentMime,
+      fileSizeBytes: existingAttachmentBytes,
+      loadBuffer: () => fetchNoticeAttachmentBuffer(activeNoticeId),
+      onDownload: async () => {
+        const url = await fetchNoticeAttachmentBlobUrl(activeNoticeId, true);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = existingAttachment;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    });
+  };
+
+  const handleRemoveExistingAttachment = async () => {
+    if (!activeNoticeId || removingAttachment) return;
+    setFormError(null);
+    setRemovingAttachment(true);
+    try {
+      await deleteNoticeAttachment(activeNoticeId);
+      setExistingAttachment(null);
+      setExistingAttachmentMime(null);
+      setExistingAttachmentBytes(null);
+      setConfirmRemoveOpen(false);
+      await apolloClient.refetchQueries({ include: [NOTICES_QUERY] });
+      toast.success("Notice attachment removed.");
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Failed to remove notice attachment.");
+    } finally {
+      setRemovingAttachment(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     if (title.trim().length < 2) {
@@ -162,18 +222,25 @@ export const NoticeFormPage: React.FC = () => {
         expiresAt: expiresAt ? new Date(`${expiresAt}T23:59:59`).toISOString() : null,
       };
 
-      let savedId = noticeId;
-      if (isEdit && noticeId) {
-        await updateNotice({ variables: { id: noticeId, input: payload } });
+      let savedId = activeNoticeId;
+      if (savedId) {
+        await updateNotice({ variables: { id: savedId, input: payload } });
       } else {
         const res = await createNotice({ variables: { input: payload } });
         savedId = res.data?.createNotice?.id ?? null;
+        if (savedId) {
+          createdNoticeIdRef.current = savedId;
+        }
       }
 
       if (attachmentFile && savedId) {
-        await uploadNoticeAttachment(savedId, attachmentFile);
+        const uploaded = await uploadNoticeAttachment(savedId, attachmentFile);
+        setExistingAttachment(uploaded.attachmentName || attachmentFile.name);
+        setAttachmentFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
       }
 
+      await apolloClient.refetchQueries({ include: [NOTICES_QUERY] });
       toast.success(isEdit ? "Notice updated successfully." : "Notice published successfully.");
       navigate("/notices");
     } catch (err) {
@@ -330,16 +397,51 @@ export const NoticeFormPage: React.FC = () => {
             </div>
 
             <div className="form-group">
-              <label htmlFor="notice-attachment">Attachment (PDF, DOC, DOCX, PNG, JPG)</label>
+              <label htmlFor="notice-attachment">
+                {existingAttachment
+                  ? "Replace Attachment (PDF, DOC, DOCX, PNG, JPG)"
+                  : "Attachment (PDF, DOC, DOCX, PNG, JPG)"}
+              </label>
               <input
+                ref={fileInputRef}
                 id="notice-attachment"
                 type="file"
                 className="erp-input"
                 accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg"
                 onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
               />
-              {existingAttachment && !attachmentFile && (
-                <small className="muted-copy">Current attachment: {existingAttachment}</small>
+              {existingAttachment && (
+                <div className="toolbar" style={{ marginTop: 6, flexWrap: "wrap", gap: 6 }}>
+                  <span className="notice-attachment-pill" title={existingAttachment}>
+                    <FileText size={13} aria-hidden="true" />
+                    <span className="notice-attachment-filename">
+                      {attachmentFile
+                        ? `Will replace: ${existingAttachment}`
+                        : `Current: ${existingAttachment}`}
+                    </span>
+                  </span>
+                  {activeNoticeId && !attachmentFile && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={handlePreviewExisting}
+                      >
+                        <Eye size={13} aria-hidden="true" />
+                        <span>Preview</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-subtle-danger"
+                        disabled={removingAttachment || submitting}
+                        onClick={() => setConfirmRemoveOpen(true)}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        <span>Remove Attachment</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -377,6 +479,26 @@ export const NoticeFormPage: React.FC = () => {
           </div>
         </form>
       </div>
+
+      <AttachmentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmRemoveOpen}
+        title="Remove Attachment"
+        description={`Remove "${existingAttachment || "this attachment"}" from the notice? The notice itself will remain published.`}
+        confirmLabel="Remove Attachment"
+        cancelLabel="Cancel"
+        loadingText="Removing..."
+        danger
+        busy={removingAttachment}
+        onConfirm={handleRemoveExistingAttachment}
+        onCancel={() => {
+          if (!removingAttachment) setConfirmRemoveOpen(false);
+        }}
+      />
     </div>
   );
 };

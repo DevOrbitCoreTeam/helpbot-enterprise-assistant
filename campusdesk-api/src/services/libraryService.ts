@@ -195,6 +195,93 @@ export async function updateLibraryBook(
   };
 }
 
+export async function replaceLibraryBookFile(
+  prisma: PrismaClient,
+  config: AppConfig,
+  actor: AuthenticatedUser,
+  bookId: number,
+  params: {
+    originalName: string;
+    mimeType?: string;
+    buffer: Buffer;
+  }
+) {
+  const existing = await prisma.libraryBook.findUnique({ where: { id: bookId } });
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Library material not found.");
+  }
+  if (actor.role === "student") {
+    throw new AppError("FORBIDDEN", "Students cannot modify library materials.");
+  }
+  if (actor.role === "professor" && existing.uploadedBy !== actor.id) {
+    throw new AppError("FORBIDDEN", "You can only replace files for materials you uploaded.");
+  }
+
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: [".pdf"],
+    maxSizeMb: config.maxPdfMb,
+    label: "Library PDF",
+  });
+
+  const storageKey = generateAttachmentStorageKey(`library-${bookId}`, validated.fileExtension);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await replaceAttachmentForRecord(tx, {
+      module: "library",
+      recordId: bookId,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: actor.id,
+    });
+
+    const book = await tx.libraryBook.update({
+      where: { id: bookId },
+      data: {
+        fileName: validated.fileName,
+        storedPath: storageKey,
+        fileSizeBytes: validated.fileSizeBytes,
+        mimeType: validated.mimeType,
+      },
+      include: {
+        uploader: { select: { fullName: true } },
+        department: { select: { name: true } },
+      },
+    });
+
+    await recordAuditLog(tx, {
+      actorUserId: actor.id,
+      action: "LIBRARY_BOOK_FILE_REPLACED",
+      entity: "library_book",
+      entityId: book.id,
+      metadata: { title: book.title, fileName: book.fileName, fileSizeBytes: book.fileSizeBytes },
+    });
+
+    return book;
+  });
+
+  return {
+    id: updated.id,
+    title: updated.title,
+    description: updated.description,
+    subject: updated.subject,
+    departmentId: updated.departmentId,
+    departmentName: updated.department?.name ?? null,
+    fileName: updated.fileName,
+    fileSizeBytes: updated.fileSizeBytes,
+    mimeType: updated.mimeType,
+    uploadedBy: updated.uploadedBy,
+    uploadedByName: updated.uploader.fullName,
+    createdAt: updated.createdAt.toISOString(),
+    updatedAt: updated.updatedAt.toISOString(),
+  };
+}
+
 export async function deleteLibraryBook(
   prisma: PrismaClient,
   config: AppConfig,

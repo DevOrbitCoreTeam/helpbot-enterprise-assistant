@@ -38,6 +38,7 @@ export const LibraryPage: React.FC = () => {
   useFeedbackToast({ success: successMsg, error });
   const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const [selectedBook, setSelectedBook] = useState<LibraryBookRow | null>(null);
+  const [busyBookId, setBusyBookId] = useState<number | null>(null);
   const [dialogError, setDialogError] = useState("");
 
   const { data, loading, error: queryError, refetch } = useQuery<{
@@ -68,7 +69,9 @@ export const LibraryPage: React.FC = () => {
   };
 
   const handleDownload = async (book: LibraryBookRow) => {
+    if (busyBookId === book.id) return;
     setError("");
+    setBusyBookId(book.id);
     try {
       const url = await fetchLibraryPdfBlobUrl(book.id, true);
       const a = document.createElement("a");
@@ -80,6 +83,8 @@ export const LibraryPage: React.FC = () => {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to download PDF.");
+    } finally {
+      setBusyBookId(null);
     }
   };
 
@@ -190,9 +195,10 @@ export const LibraryPage: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-sm"
+                          disabled={busyBookId === b.id}
                           onClick={() => handleDownload(b)}
                         >
-                          Download
+                          {busyBookId === b.id ? "Downloading..." : "Download"}
                         </button>
                         {canEditLib && canManageBook(b) && (
                           <Link className="btn btn-sm" to={`/library/${b.id}/edit`}>

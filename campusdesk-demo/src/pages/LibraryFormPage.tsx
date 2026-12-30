@@ -2,8 +2,19 @@ import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { uploadLibraryPdf } from "../graphql/client";
+import { Eye, FileText } from "lucide-react";
+import {
+  apolloClient,
+  fetchLibraryPdfBlobUrl,
+  fetchLibraryPdfBuffer,
+  replaceLibraryBookFile,
+  uploadLibraryPdf,
+} from "../graphql/client";
 import { LIBRARY_BOOKS_QUERY, UPDATE_LIBRARY_BOOK_MUTATION } from "../graphql/operations";
+import {
+  AttachmentPreviewModal,
+  type AttachmentPreviewTarget,
+} from "../components/AttachmentPreviewModal";
 
 export const LibraryFormPage: React.FC = () => {
   const { id } = useParams();
@@ -18,6 +29,8 @@ export const LibraryFormPage: React.FC = () => {
   const [updateBook] = useMutation(UPDATE_LIBRARY_BOOK_MUTATION);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [existingFileName, setExistingFileName] = useState<string>("");
+  const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
   const [error, setError] = useState("");
@@ -37,6 +50,7 @@ export const LibraryFormPage: React.FC = () => {
         subject: found.subject || "",
         description: found.description || "",
       });
+      setExistingFileName(found.fileName || "");
     }
   }, [isEdit, bookId, booksData]);
 
@@ -46,8 +60,29 @@ export const LibraryFormPage: React.FC = () => {
     }
   }, [loadError]);
 
+  const handlePreviewExisting = () => {
+    if (!bookId || !existingFileName) return;
+    setPreviewTarget({
+      title: form.title || "Library Document",
+      fileName: existingFileName,
+      mimeType: "application/pdf",
+      loadBuffer: () => fetchLibraryPdfBuffer(bookId),
+      onDownload: async () => {
+        const url = await fetchLibraryPdfBlobUrl(bookId, true);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = existingFileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
     setError("");
     try {
@@ -61,8 +96,11 @@ export const LibraryFormPage: React.FC = () => {
               description: form.description,
             },
           },
-          refetchQueries: [{ query: LIBRARY_BOOKS_QUERY }],
         });
+        if (selectedFile) {
+          const replaced = await replaceLibraryBookFile(bookId, selectedFile);
+          setExistingFileName(replaced.fileName || selectedFile.name);
+        }
       } else {
         if (!selectedFile) {
           setError("Please select a PDF file to upload.");
@@ -76,7 +114,14 @@ export const LibraryFormPage: React.FC = () => {
         fd.append("file", selectedFile);
         await uploadLibraryPdf(fd);
       }
-      toast.success(isEdit ? "Library material updated successfully." : "Library material uploaded successfully.");
+      await apolloClient.refetchQueries({ include: [LIBRARY_BOOKS_QUERY] });
+      toast.success(
+        isEdit
+          ? selectedFile
+            ? "Library material and PDF file updated successfully."
+            : "Library material updated successfully."
+          : "Library material uploaded successfully."
+      );
       navigate("/library");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save library material.");
@@ -132,18 +177,35 @@ export const LibraryFormPage: React.FC = () => {
                 className="erp-textarea"
               />
             </label>
-            {!isEdit && (
-              <label className="erp-field full-span">
-                <span className="erp-field-label">PDF Document (.pdf) *</span>
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  className="erp-input"
-                  required
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                />
-              </label>
-            )}
+            <label className="erp-field full-span">
+              <span className="erp-field-label">
+                {isEdit ? "Replace PDF Document (.pdf, optional)" : "PDF Document (.pdf) *"}
+              </span>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                className="erp-input"
+                required={!isEdit}
+                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+              />
+              {isEdit && existingFileName && (
+                <div className="toolbar" style={{ marginTop: 6 }}>
+                  <span className="lms-file-pill">
+                    <FileText size={13} aria-hidden="true" />{" "}
+                    {selectedFile ? `Will replace: ${existingFileName}` : `Current: ${existingFileName}`}
+                  </span>
+                  {!selectedFile && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={handlePreviewExisting}
+                    >
+                      <Eye size={13} aria-hidden="true" /> Preview Current PDF
+                    </button>
+                  )}
+                </div>
+              )}
+            </label>
           </div>
 
           <div className="erp-form-actions">
@@ -156,6 +218,11 @@ export const LibraryFormPage: React.FC = () => {
           </div>
         </form>
       </section>
+
+      <AttachmentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 };

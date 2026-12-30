@@ -161,8 +161,11 @@ export class HelpBotAssistantElement extends HTMLElement {
     this._focusTimer = null;
     this._revealTimer = null;
 
+    this._outsideClickActive = false;
+
     this._handleContextChanged = this._handleContextChanged.bind(this);
     this._handleKeyDown = this._handleKeyDown.bind(this);
+    this._handleOutsidePointerDown = this._handleOutsidePointerDown.bind(this);
   }
 
   connectedCallback() {
@@ -175,6 +178,7 @@ export class HelpBotAssistantElement extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("helpbot:context-changed", this._handleContextChanged);
     window.removeEventListener("keydown", this._handleKeyDown);
+    this._detachOutsideClickListener();
     if (this._observer) this._observer.disconnect();
     if (this._debounceTimer) clearTimeout(this._debounceTimer);
     if (this._closeTimer) clearTimeout(this._closeTimer);
@@ -384,6 +388,38 @@ export class HelpBotAssistantElement extends HTMLElement {
     }
   }
 
+  _attachOutsideClickListener() {
+    if (this._outsideClickActive || typeof document === "undefined") return;
+    document.addEventListener("pointerdown", this._handleOutsidePointerDown, true);
+    this._outsideClickActive = true;
+  }
+
+  _detachOutsideClickListener() {
+    if (!this._outsideClickActive || typeof document === "undefined") return;
+    document.removeEventListener("pointerdown", this._handleOutsidePointerDown, true);
+    this._outsideClickActive = false;
+  }
+
+  _handleOutsidePointerDown(event) {
+    if (!this._isOpen || this.isConnected === false) return;
+    const panel = this.shadowRoot?.querySelector(".hb-panel");
+    const launcher = this.shadowRoot?.querySelector('[data-action="toggle-open"]');
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+
+    const clickedInsidePanel =
+      Boolean(panel) &&
+      (path.includes(panel) || (event.target instanceof Node && panel.contains(event.target)));
+    const clickedInsideLauncher =
+      Boolean(launcher) &&
+      (path.includes(launcher) || (event.target instanceof Node && launcher.contains(event.target)));
+
+    if (clickedInsidePanel || clickedInsideLauncher) {
+      return;
+    }
+
+    this._setOpen(false);
+  }
+
   _handleContextChanged() {
     const ctx = this._contextProvider ? this._contextProvider() : {};
     const nextUserId = ctx.user_id || null;
@@ -441,6 +477,7 @@ export class HelpBotAssistantElement extends HTMLElement {
     const launcher = this.shadowRoot.querySelector('[data-action="toggle-open"]');
 
     if (open) {
+      this._attachOutsideClickListener();
       if (launcher) {
         launcher.classList.toggle("is-hidden", true);
         launcher.setAttribute("aria-expanded", "true");
@@ -470,6 +507,7 @@ export class HelpBotAssistantElement extends HTMLElement {
         }, 120);
       }
     } else {
+      this._detachOutsideClickListener();
       if (launcher) {
         launcher.classList.toggle("is-hidden", true);
         launcher.setAttribute("aria-expanded", "false");

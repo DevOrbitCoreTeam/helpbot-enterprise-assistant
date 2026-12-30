@@ -1,8 +1,5 @@
-INFO:     127.0.0.1:55695 - "GET /api/widget-config HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55695 - "GET /widget/src/helpbot-widget.js HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55695 - "GET /widget/src/api-client.js HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55695 - "GET /widget/styles/helpbot-widget.css?v=2 HTTP/1.1" 200 OK
-INFO:     127.0.0.1:55695 - "GET /api/ai/status HTTP/1.1" 200 OK
-INFO:     127.0.0.1:61900 - "GET /api/widget-config HTTP/1.1" 200 OK
-INFO:     127.0.0.1:61900 - "GET /widget/styles/helpbot-widget.css?v=2 HTTP/1.1" 200 OK
-INFO:     127.0.0.1:61900 - "GET /api/ai/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50776 - "GET /api/widget-config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50776 - "GET /widget/src/helpbot-widget.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50776 - "GET /widget/src/api-client.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50776 - "GET /widget/styles/helpbot-widget.css?v=2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50776 - "GET /api/ai/status HTTP/1.1" 200 OK

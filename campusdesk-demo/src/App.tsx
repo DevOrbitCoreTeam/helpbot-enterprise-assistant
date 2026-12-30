@@ -27,6 +27,9 @@ import { ExamFormPage } from "./pages/ExamFormPage";
 import { ExamAttemptPage } from "./pages/ExamAttemptPage";
 import { ExamEvaluatePage } from "./pages/ExamEvaluatePage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ChangePasswordPage } from "./pages/ChangePasswordPage";
+import { HelpSupportPage } from "./pages/HelpSupportPage";
+import { AboutPage } from "./pages/AboutPage";
 import { isSuperAdminSubject, userHasPermission } from "./utils/permissions";
 
 const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -90,7 +93,11 @@ export const AppRoutes: React.FC = () => (
         </RequireAuth>
       }
     >
+      <Route path="/settings" element={<Navigate to="/settings/general" replace />} />
       <Route path="/settings/:section" element={<SettingsPage />} />
+      <Route path="/change-password" element={<ChangePasswordPage />} />
+      <Route path="/help-support" element={<HelpSupportPage />} />
+      <Route path="/about" element={<AboutPage />} />
       <Route
         path="/dashboard"
         element={

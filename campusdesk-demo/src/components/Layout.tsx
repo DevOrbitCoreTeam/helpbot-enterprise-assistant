@@ -98,6 +98,10 @@ const NAV_ITEMS: NavItem[] = [
 
 function resolvePageTitle(pathname: string): string {
   if (pathname === "/dashboard") return "Dashboard";
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) return "Settings";
+  if (pathname === "/change-password") return "Change Password";
+  if (pathname === "/help-support") return "Help & Support";
+  if (pathname === "/about") return "About CampusDesk";
   if (pathname === "/profile/edit") return "Edit Profile";
   if (pathname === "/profile") return "My Profile";
   if (pathname === "/users/new") return "Create User Account";

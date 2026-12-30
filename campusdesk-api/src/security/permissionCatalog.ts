@@ -142,6 +142,14 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     displayOrder: 90,
     superAdminOnly: true,
   },
+  {
+    permissionKey: "departments.view_all",
+    module: "users",
+    moduleLabel: "User Management",
+    feature: "Access All Departments",
+    description: "View, filter, and manage records across all departments instead of only the assigned department.",
+    displayOrder: 95,
+  },
 
   // 3. Profile
   {
@@ -366,6 +374,39 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     description: "Delete uploaded PDF documents from the Academic Library.",
     displayOrder: 300,
   },
+  // Notice Board
+  {
+    permissionKey: "notices.view",
+    module: "notices",
+    moduleLabel: "Notice Board",
+    feature: "View Notice Board",
+    description: "Read published institutional, departmental, and course notices.",
+    displayOrder: 301,
+  },
+  {
+    permissionKey: "notices.create",
+    module: "notices",
+    moduleLabel: "Notice Board",
+    feature: "Publish Notices",
+    description: "Create and publish notices with optional document attachments.",
+    displayOrder: 302,
+  },
+  {
+    permissionKey: "notices.edit",
+    module: "notices",
+    moduleLabel: "Notice Board",
+    feature: "Edit Notices",
+    description: "Update existing notices, pin status, expiry dates, and attachments.",
+    displayOrder: 303,
+  },
+  {
+    permissionKey: "notices.delete",
+    module: "notices",
+    moduleLabel: "Notice Board",
+    feature: "Delete Notices",
+    description: "Remove notices and their uploaded attachments.",
+    displayOrder: 304,
+  },
 
   // 7. Fees
   {
@@ -521,6 +562,10 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<
     "library.upload",
     "library.edit",
     "library.delete",
+    "notices.view",
+    "notices.create",
+    "notices.edit",
+    "notices.delete",
     "fees.view",
     "fees.create",
     "fees.edit",
@@ -554,6 +599,10 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<
     "library.upload",
     "library.edit",
     "library.delete",
+    "notices.view",
+    "notices.create",
+    "notices.edit",
+    "notices.delete",
     "fees.view",
     "fees.create",
     "fees.edit",
@@ -577,6 +626,7 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<
     "courses.view_materials",
     "courses.track_progress",
     "library.view",
+    "notices.view",
     "fees.view",
     "fees.process_payment",
     "exams.view",

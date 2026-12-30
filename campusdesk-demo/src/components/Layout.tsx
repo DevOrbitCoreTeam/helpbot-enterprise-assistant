@@ -78,6 +78,14 @@ const NAV_ITEMS: NavItem[] = [
     legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
   {
+    path: "/notices",
+    moduleId: "notices",
+    pageTitle: "Notice Board",
+    navSubtitle: "Announcements & Circulars",
+    requiredPermission: "notices.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
+  },
+  {
     path: "/library",
     moduleId: "library",
     pageTitle: "Academic Library",
@@ -122,6 +130,9 @@ function resolvePageTitle(pathname: string): string {
   if (pathname === "/courses") return "Courses";
   if (pathname === "/library/upload") return "Upload Library PDF";
   if (/^\/library\/[^/]+\/edit$/.test(pathname)) return "Edit Library Material";
+  if (pathname === "/notices/new") return "Publish Notice";
+  if (/^\/notices\/[^/]+\/edit$/.test(pathname)) return "Edit Notice";
+  if (pathname === "/notices") return "Notice Board";
   if (pathname === "/library") return "Academic Library";
   if (pathname === "/fees/new") return "Assign Student Fee";
   if (/^\/fees\/[^/]+\/edit$/.test(pathname)) return "Edit Fee Assignment";
@@ -185,6 +196,14 @@ function renderNavIcon(moduleId: string): React.ReactNode {
       <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
         <path d="M6 12v5c3 3 9 3 12 0v-5" />
+      </svg>
+    );
+  }
+  if (moduleId === "notices") {
+    return (
+      <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 11l18-5v12L3 14v-3z" />
+        <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
       </svg>
     );
   }

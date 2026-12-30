@@ -7,6 +7,7 @@ import { AppError } from "../security/errors.js";
 import { requireAnyPermission, requirePermission } from "../security/permissions.js";
 import { requireAuth, resolveUserFromRequest } from "../security/session.js";
 import * as libraryService from "../services/libraryService.js";
+import * as noticeService from "../services/noticeService.js";
 import * as lmsService from "../services/lmsService.js";
 import * as profileService from "../services/profileService.js";
 
@@ -106,6 +107,70 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
       }
     }
   );
+
+  router.post(
+    "/notices/:noticeId/attachment",
+    upload.single("file"),
+    async (req: Request, res: Response) => {
+      try {
+        const user = await resolveUserFromRequest(req, prisma, config);
+        const actor = requireAnyPermission(user, "notices.create", "notices.edit");
+
+        const noticeId = Number.parseInt(String(req.params.noticeId), 10);
+        if (!Number.isFinite(noticeId) || noticeId <= 0) {
+          throw new AppError("BAD_USER_INPUT", "Invalid notice ID.");
+        }
+        if (!req.file) {
+          throw new AppError("BAD_USER_INPUT", "Attachment file is required.");
+        }
+
+        const updated = await noticeService.storeNoticeAttachment(prisma, config, actor, noticeId, {
+          originalName: req.file.originalname,
+          buffer: req.file.buffer,
+        });
+        res.status(200).json(updated);
+      } catch (err) {
+        if (err instanceof AppError) {
+          res.status(err.httpStatus).json({ error: err.message, code: err.code });
+          return;
+        }
+        res.status(500).json({ error: "Failed to upload notice attachment." });
+      }
+    }
+  );
+
+  router.get("/notices/:noticeId/attachment", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const actor = requirePermission(user, "notices.view");
+
+      const noticeId = Number.parseInt(String(req.params.noticeId), 10);
+      if (!Number.isFinite(noticeId) || noticeId <= 0) {
+        throw new AppError("BAD_USER_INPUT", "Invalid notice ID.");
+      }
+
+      const { filePath, fileName, mimeType } = await noticeService.resolveNoticeAttachment(
+        prisma,
+        config,
+        actor,
+        noticeId
+      );
+      const download = req.query.download === "true" || req.query.download === "1";
+      const safeName = fileName.replace(/["\r\n]/g, "_");
+      res.setHeader("Content-Type", mimeType);
+      res.setHeader(
+        "Content-Disposition",
+        `${download ? "attachment" : "inline"}; filename="${safeName}"`
+      );
+      res.sendFile(filePath);
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to serve notice attachment." });
+    }
+  });
 
   router.get("/library/:bookId/file", async (req: Request, res: Response) => {
     try {

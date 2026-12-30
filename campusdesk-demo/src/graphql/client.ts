@@ -347,3 +347,37 @@ export async function fetchSubmissionPdfBlobUrl(
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
+
+export async function uploadNoticeAttachment(noticeId: number, file: File): Promise<{ id: number; attachmentName: string | null }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/notices/${noticeId}/attachment`, {
+    method: "POST",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Attachment upload failed" }));
+    throw new Error(payload.error || "Failed to upload attachment");
+  }
+  return res.json();
+}
+
+export async function fetchNoticeAttachmentBlobUrl(noticeId: number, download = false): Promise<string> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/notices/${noticeId}/attachment${download ? "?download=1" : ""}`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    throw new Error("Could not load notice attachment.");
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}

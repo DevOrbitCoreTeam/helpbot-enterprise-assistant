@@ -21,6 +21,7 @@ const PRIMARY_WORKSPACE_ROUTES = new Set<string>([
   "/users",
   "/courses",
   "/library",
+  "/notices",
   "/fees",
   "/exams",
   "/profile",
@@ -45,6 +46,8 @@ const SECONDARY_ROUTE_RULES: SecondaryRouteRule[] = [
 
   // Academic Library
   { pattern: /^\/library\/upload$/, fallback: "/library" },
+  { pattern: /^\/notices\/new$/, fallback: "/notices" },
+  { pattern: /^\/notices\/[^/]+\/edit$/, fallback: "/notices" },
   { pattern: /^\/library\/[^/]+\/edit$/, fallback: "/library" },
 
   // Fees

@@ -1102,6 +1102,55 @@ export const typeDefs = `#graphql
     totalPages: Int
   }
 
+
+  type NoticeItem {
+    id: Int!
+    title: String!
+    description: String!
+    category: String!
+    targetAudience: String!
+    departmentId: Int
+    departmentName: String
+    courseId: Int
+    courseCode: String
+    courseName: String
+    isPinned: Boolean!
+    isExpired: Boolean!
+    publishedAt: String!
+    expiresAt: String
+    attachmentName: String
+    attachmentMime: String
+    attachmentBytes: Int
+    createdBy: Int!
+    createdByName: String!
+    createdByRole: String!
+    canManage: Boolean!
+    createdAt: String!
+    updatedAt: String!
+  }
+
+  input NoticeCreateInput {
+    title: String!
+    description: String!
+    category: String!
+    targetAudience: String!
+    departmentId: Int
+    courseId: Int
+    isPinned: Boolean
+    expiresAt: String
+  }
+
+  input NoticeUpdateInput {
+    title: String
+    description: String
+    category: String
+    targetAudience: String
+    departmentId: Int
+    courseId: Int
+    isPinned: Boolean
+    expiresAt: String
+  }
+
   type Query {
     me: AuthUser!
     departments: [Department!]!
@@ -1136,6 +1185,9 @@ export const typeDefs = `#graphql
     courseMaterials(courseId: Int!): [CourseMaterialItem!]!
 
     libraryBooks(subject: String, search: String): [LibraryBook!]!
+
+    notices(category: String, departmentId: Int, search: String, pinnedOnly: Boolean, includeExpired: Boolean): [NoticeItem!]!
+    notice(id: Int!): NoticeItem!
 
     feesDashboard: FeeDashboard!
 
@@ -1179,6 +1231,10 @@ export const typeDefs = `#graphql
 
     updateLibraryBook(id: Int!, input: LibraryUpdateInput!): LibraryBook!
     deleteLibraryBook(id: Int!): DeletePayload!
+
+    createNotice(input: NoticeCreateInput!): NoticeItem!
+    updateNotice(id: Int!, input: NoticeUpdateInput!): NoticeItem!
+    deleteNotice(id: Int!): DeletePayload!
 
     createFeeAssignment(input: FeeCreateInput!): FeeAssignment!
     updateFeeAssignment(id: Int!, input: FeeUpdateInput!): FeeAssignment!

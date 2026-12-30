@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "../security/errors.js";
+import { canAccessAllDepartments } from "../security/permissions.js";
 import type { AuthenticatedUser } from "../security/session.js";
 import { recordAuditLog } from "./auditService.js";
 
@@ -83,8 +84,19 @@ function handleDepartmentPrismaError(err: unknown): never {
   throw err;
 }
 
-export async function listDepartments(prisma: PrismaClient): Promise<DepartmentRecord[]> {
+export async function listDepartments(
+  prisma: PrismaClient,
+  actor?: AuthenticatedUser | null
+): Promise<DepartmentRecord[]> {
+  let where: Prisma.DepartmentWhereInput | undefined;
+  if (actor && !canAccessAllDepartments(actor)) {
+    if (!actor.departmentId) {
+      return [];
+    }
+    where = { id: actor.departmentId };
+  }
   const rows = await prisma.department.findMany({
+    where,
     orderBy: { name: "asc" },
     include: {
       _count: {

@@ -1381,3 +1381,106 @@ export const RECORD_MATERIAL_PAGE_PROGRESS_MUTATION = gql`
     }
   }
 `;
+
+export const NOTICES_QUERY = gql`
+  query Notices(
+    $category: String
+    $departmentId: Int
+    $search: String
+    $pinnedOnly: Boolean
+    $includeExpired: Boolean
+  ) {
+    notices(
+      category: $category
+      departmentId: $departmentId
+      search: $search
+      pinnedOnly: $pinnedOnly
+      includeExpired: $includeExpired
+    ) {
+      id
+      title
+      description
+      category
+      targetAudience
+      departmentId
+      departmentName
+      courseId
+      courseCode
+      courseName
+      isPinned
+      isExpired
+      publishedAt
+      expiresAt
+      attachmentName
+      attachmentMime
+      attachmentBytes
+      createdBy
+      createdByName
+      createdByRole
+      canManage
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const NOTICE_QUERY = gql`
+  query Notice($id: Int!) {
+    notice(id: $id) {
+      id
+      title
+      description
+      category
+      targetAudience
+      departmentId
+      departmentName
+      courseId
+      courseCode
+      courseName
+      isPinned
+      isExpired
+      publishedAt
+      expiresAt
+      attachmentName
+      attachmentMime
+      attachmentBytes
+      createdBy
+      createdByName
+      createdByRole
+      canManage
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const CREATE_NOTICE_MUTATION = gql`
+  mutation CreateNotice($input: NoticeCreateInput!) {
+    createNotice(input: $input) {
+      id
+      title
+      category
+      isPinned
+    }
+  }
+`;
+
+export const UPDATE_NOTICE_MUTATION = gql`
+  mutation UpdateNotice($id: Int!, $input: NoticeUpdateInput!) {
+    updateNotice(id: $id, input: $input) {
+      id
+      title
+      category
+      isPinned
+    }
+  }
+`;
+
+export const DELETE_NOTICE_MUTATION = gql`
+  mutation DeleteNotice($id: Int!) {
+    deleteNotice(id: $id) {
+      deleted
+      id
+    }
+  }
+`;

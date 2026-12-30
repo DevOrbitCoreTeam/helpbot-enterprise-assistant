@@ -21,6 +21,8 @@ import { CourseFormPage } from "./pages/CourseFormPage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LibraryFormPage } from "./pages/LibraryFormPage";
+import { NoticeBoardPage } from "./pages/NoticeBoardPage";
+import { NoticeFormPage } from "./pages/NoticeFormPage";
 import { FeesPage } from "./pages/FeesPage";
 import { FeeFormPage } from "./pages/FeeFormPage";
 import { DemoPaymentPage } from "./pages/DemoPaymentPage";
@@ -197,6 +199,31 @@ export const AppRoutes: React.FC = () => (
         element={
           <RequirePermission permission="courses.view">
             <CourseDetailPage />
+          </RequirePermission>
+        }
+      />
+
+      <Route
+        path="/notices"
+        element={
+          <RequirePermission permission="notices.view">
+            <NoticeBoardPage />
+          </RequirePermission>
+        }
+      />
+      <Route
+        path="/notices/new"
+        element={
+          <RequirePermission permission="notices.create">
+            <NoticeFormPage />
+          </RequirePermission>
+        }
+      />
+      <Route
+        path="/notices/:id/edit"
+        element={
+          <RequirePermission permission="notices.edit">
+            <NoticeFormPage />
           </RequirePermission>
         }
       />

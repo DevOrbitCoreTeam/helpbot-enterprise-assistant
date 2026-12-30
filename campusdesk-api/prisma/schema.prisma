@@ -156,6 +156,7 @@ model Department {
   users        User[]
   courses      Course[]
   libraryBooks LibraryBook[]
+  notices      Notice[]
 
   @@map("departments")
 }
@@ -197,6 +198,7 @@ model User {
   uploadedCourseMaterials   CourseMaterial[]         @relation("CourseMaterialUploader")
   materialProgress          CourseMaterialProgress[] @relation("StudentMaterialProgress")
   materialPageReads         CourseMaterialPageRead[] @relation("StudentMaterialPageReads")
+  createdNotices            Notice[]                 @relation("NoticeCreator")
   auditLogs                 AuditLog[]               @relation("AuditActor")
 
   @@index([role], map: "idx_users_role")
@@ -303,6 +305,7 @@ model Course {
   registrations CourseRegistration[]
   activities    CourseActivity[]
   materials     CourseMaterial[]
+  notices       Notice[]
   examinations  Examination[]
 
   @@index([professorId], map: "idx_courses_professor")
@@ -611,4 +614,34 @@ model CourseMaterialPageRead {
   @@unique([materialId, studentId, pageNumber], map: "uq_material_page_read")
   @@index([materialId, studentId], map: "idx_material_page_read_lookup")
   @@map("course_material_page_reads")
+}
+
+model Notice {
+  id              Int       @id @default(autoincrement())
+  title           String    @db.VarChar(200)
+  description     String    @db.Text
+  category        String    @default("General Notices") @db.VarChar(80)
+  targetAudience  String    @default("ALL") @map("target_audience") @db.VarChar(32)
+  departmentId    Int?      @map("department_id")
+  courseId        Int?      @map("course_id")
+  isPinned        Boolean   @default(false) @map("is_pinned")
+  publishedAt     DateTime  @default(now()) @map("published_at")
+  expiresAt       DateTime? @map("expires_at")
+  attachmentName  String?   @map("attachment_name") @db.VarChar(255)
+  attachmentPath  String?   @map("attachment_path") @db.VarChar(255)
+  attachmentMime  String?   @map("attachment_mime") @db.VarChar(120)
+  attachmentBytes Int?      @map("attachment_bytes")
+  createdBy       Int       @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  course     Course?     @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  creator    User        @relation("NoticeCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([category], map: "idx_notices_category")
+  @@index([departmentId], map: "idx_notices_department")
+  @@index([isPinned, publishedAt], map: "idx_notices_pinned_published")
+  @@index([expiresAt], map: "idx_notices_expires_at")
+  @@map("notices")
 }

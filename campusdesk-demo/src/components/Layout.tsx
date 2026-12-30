@@ -10,6 +10,7 @@ import {
   markNotificationRead,
 } from "../services/notificationState";
 import { isSuperAdminSubject, userHasPermission } from "../utils/permissions";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 interface NavItem {
   path: string;
@@ -222,6 +223,8 @@ export const Layout: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(user?.id));
   const [settingsPreferences, setSettingsPreferences] = useState<SettingsPreferences>(() =>
     user ? loadSettingsPreferences(user.id, user.role) : DEFAULT_SETTINGS_PREFERENCES
@@ -337,11 +340,22 @@ export const Layout: React.FC = () => {
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
+    setShowSettingsMenu(false);
     setShowNotifications(false);
     setMobileNavOpen(false);
-    await logout();
-    navigate("/login", { replace: true });
+    setShowLogoutConfirm(true);
+  };
+
+  const confirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+      setShowLogoutConfirm(false);
+      navigate("/login", { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   return (
@@ -543,6 +557,21 @@ export const Layout: React.FC = () => {
           <Outlet context={{ preferences: settingsPreferences, onPreferencesChange: handlePreferencesChange }} />
         </main>
       </div>
+
+      <ConfirmDialog
+        open={showLogoutConfirm}
+        title="Confirm Logout"
+        description="Are you sure you want to log out?"
+        confirmLabel="Yes, Logout"
+        cancelLabel="Cancel"
+        loadingText="Logging out..."
+        danger
+        busy={loggingOut}
+        onConfirm={confirmLogout}
+        onCancel={() => {
+          if (!loggingOut) setShowLogoutConfirm(false);
+        }}
+      />
     </div>
   );
 };

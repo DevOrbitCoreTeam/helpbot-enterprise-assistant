@@ -63,3 +63,6 @@ Thumbs.db
 # Development Logs
 .dev-logs/
 .dev-pids/
+
+.dev-logs/
+.dev-pids/

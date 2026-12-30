@@ -11,6 +11,31 @@ import * as noticeService from "../services/noticeService.js";
 import * as lmsService from "../services/lmsService.js";
 import * as profileService from "../services/profileService.js";
 
+function sendAttachmentBuffer(
+  res: Response,
+  params: {
+    buffer: Buffer;
+    fileName: string;
+    mimeType: string;
+    download?: boolean;
+    cacheControl?: string;
+  }
+): void {
+  const safeAsciiName = (params.fileName || "attachment").replace(/["\r\n\\]/g, "_");
+  const encodedName = encodeURIComponent(params.fileName || "attachment");
+  res.setHeader("Content-Type", params.mimeType || "application/octet-stream");
+  res.setHeader("Content-Length", String(params.buffer.length));
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  if (params.cacheControl) {
+    res.setHeader("Cache-Control", params.cacheControl);
+  }
+  res.setHeader(
+    "Content-Disposition",
+    `${params.download ? "attachment" : "inline"}; filename="${safeAsciiName}"; filename*=UTF-8''${encodedName}`
+  );
+  res.status(200).send(params.buffer);
+}
+
 export function createRestRouter(prisma: PrismaClient, config: AppConfig): Router {
   const router = Router();
 
@@ -126,6 +151,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
         const updated = await noticeService.storeNoticeAttachment(prisma, config, actor, noticeId, {
           originalName: req.file.originalname,
+          mimeType: req.file.mimetype,
           buffer: req.file.buffer,
         });
         res.status(200).json(updated);
@@ -149,20 +175,14 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
         throw new AppError("BAD_USER_INPUT", "Invalid notice ID.");
       }
 
-      const { filePath, fileName, mimeType } = await noticeService.resolveNoticeAttachment(
+      const { buffer, fileName, mimeType } = await noticeService.resolveNoticeAttachment(
         prisma,
         config,
         actor,
         noticeId
       );
       const download = req.query.download === "true" || req.query.download === "1";
-      const safeName = fileName.replace(/["\r\n]/g, "_");
-      res.setHeader("Content-Type", mimeType);
-      res.setHeader(
-        "Content-Disposition",
-        `${download ? "attachment" : "inline"}; filename="${safeName}"`
-      );
-      res.sendFile(filePath);
+      sendAttachmentBuffer(res, { buffer, fileName, mimeType, download });
     } catch (err) {
       if (err instanceof AppError) {
         res.status(err.httpStatus).json({ error: err.message, code: err.code });
@@ -182,19 +202,13 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
         throw new AppError("BAD_USER_INPUT", "Invalid library book ID.");
       }
 
-      const { filePath, fileName } = await libraryService.resolveLibraryBookFile(
+      const { buffer, fileName, mimeType } = await libraryService.resolveLibraryBookFile(
         prisma,
         config,
         bookId
       );
       const download = req.query.download === "true" || req.query.download === "1";
-      const safeName = fileName.replace(/["\r\n]/g, "_");
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader(
-        "Content-Disposition",
-        `${download ? "attachment" : "inline"}; filename="${safeName}"`
-      );
-      res.sendFile(filePath);
+      sendAttachmentBuffer(res, { buffer, fileName, mimeType, download });
     } catch (err) {
       if (err instanceof AppError) {
         res.status(err.httpStatus).json({ error: err.message, code: err.code });
@@ -275,21 +289,14 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
         throw new AppError("BAD_USER_INPUT", "Invalid study material ID.");
       }
 
-      const { filePath, fileName, mimeType } = await lmsService.resolveCourseMaterialFile(
+      const { buffer, fileName, mimeType } = await lmsService.resolveCourseMaterialFile(
         prisma,
         config,
         actor,
         materialId
       );
       const download = req.query.download === "true" || req.query.download === "1";
-      const safeName = fileName.replace(/["\r\n]/g, "_");
-      res.setHeader("Content-Type", mimeType);
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader(
-        "Content-Disposition",
-        `${download ? "attachment" : "inline"}; filename="${safeName}"`
-      );
-      res.sendFile(filePath);
+      sendAttachmentBuffer(res, { buffer, fileName, mimeType, download });
     } catch (err) {
       if (err instanceof AppError) {
         res.status(err.httpStatus).json({ error: err.message, code: err.code });
@@ -382,21 +389,14 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
         throw new AppError("BAD_USER_INPUT", "Invalid assignment ID.");
       }
 
-      const { filePath, fileName } = await lmsService.resolveAssignmentHandoutFile(
+      const { buffer, fileName, mimeType } = await lmsService.resolveAssignmentHandoutFile(
         prisma,
         config,
         actor,
         activityId
       );
       const download = req.query.download === "true" || req.query.download === "1";
-      const safeName = fileName.replace(/["\r\n]/g, "_");
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader(
-        "Content-Disposition",
-        `${download ? "attachment" : "inline"}; filename="${safeName}"`
-      );
-      res.sendFile(filePath);
+      sendAttachmentBuffer(res, { buffer, fileName, mimeType, download });
     } catch (err) {
       if (err instanceof AppError) {
         res.status(err.httpStatus).json({ error: err.message, code: err.code });
@@ -480,21 +480,14 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
         throw new AppError("BAD_USER_INPUT", "Invalid submission ID.");
       }
 
-      const { filePath, fileName } = await lmsService.resolveSubmissionPdfFile(
+      const { buffer, fileName, mimeType } = await lmsService.resolveSubmissionPdfFile(
         prisma,
         config,
         actor,
         submissionId
       );
       const download = req.query.download === "true" || req.query.download === "1";
-      const safeName = fileName.replace(/["\r\n]/g, "_");
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader(
-        "Content-Disposition",
-        `${download ? "attachment" : "inline"}; filename="${safeName}"`
-      );
-      res.sendFile(filePath);
+      sendAttachmentBuffer(res, { buffer, fileName, mimeType, download });
     } catch (err) {
       if (err instanceof AppError) {
         res.status(err.httpStatus).json({ error: err.message, code: err.code });
@@ -572,13 +565,18 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
       requireAuth(user);
 
       const fileName = String(req.params.fileName || "");
-      const { filePath, mimeType } = await profileService.resolveProfilePhotoFile(
+      const { buffer, mimeType, fileName: resolvedName } = await profileService.resolveProfilePhotoFile(
+        prisma,
         config,
         fileName
       );
-      res.setHeader("Content-Type", mimeType);
-      res.setHeader("Cache-Control", "private, max-age=3600");
-      res.sendFile(filePath);
+      sendAttachmentBuffer(res, {
+        buffer,
+        fileName: resolvedName,
+        mimeType,
+        download: false,
+        cacheControl: "private, max-age=3600",
+      });
     } catch (err) {
       if (err instanceof AppError) {
         res.status(err.httpStatus).json({ error: err.message, code: err.code });

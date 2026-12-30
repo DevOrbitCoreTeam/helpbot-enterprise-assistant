@@ -16,7 +16,11 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { fetchNoticeAttachmentBlobUrl } from "../graphql/client";
+import { fetchNoticeAttachmentBlobUrl, fetchNoticeAttachmentBuffer } from "../graphql/client";
+import {
+  AttachmentPreviewModal,
+  type AttachmentPreviewTarget,
+} from "../components/AttachmentPreviewModal";
 import {
   DELETE_NOTICE_MUTATION,
   DEPARTMENTS_QUERY,
@@ -103,6 +107,7 @@ export const NoticeBoardPage: React.FC = () => {
   const [includeExpired, setIncludeExpired] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<NoticeRecord | null>(null);
   const [busyAttachmentId, setBusyAttachmentId] = useState<number | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
 
   const canCreate = user
     ? Array.isArray(user.permissions)
@@ -195,22 +200,30 @@ export const NoticeBoardPage: React.FC = () => {
   }, [notices, sortMode]);
 
   const handleAttachment = async (notice: NoticeRecord, download: boolean) => {
+    if (!download) {
+      setPreviewTarget({
+        title: notice.title,
+        fileName: notice.attachmentName || `notice-${notice.id}.pdf`,
+        mimeType: notice.attachmentMime,
+        fileSizeBytes: notice.attachmentBytes,
+        loadBuffer: () => fetchNoticeAttachmentBuffer(notice.id),
+        onDownload: () => handleAttachment(notice, true),
+      });
+      return;
+    }
+
     setBusyAttachmentId(notice.id);
     try {
-      const url = await fetchNoticeAttachmentBlobUrl(notice.id, download);
-      if (download) {
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = notice.attachmentName || `notice-${notice.id}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } else {
-        window.open(url, "_blank", "noopener,noreferrer");
-      }
+      const url = await fetchNoticeAttachmentBlobUrl(notice.id, true);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = notice.attachmentName || `notice-${notice.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to open attachment.");
+      toast.error(err instanceof Error ? err.message : "Failed to download attachment.");
     } finally {
       setBusyAttachmentId(null);
     }
@@ -520,6 +533,11 @@ export const NoticeBoardPage: React.FC = () => {
           })}
         </div>
       )}
+
+      <AttachmentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

@@ -28,7 +28,9 @@ import {
 } from "../graphql/operations";
 import {
   fetchAssignmentHandoutBlobUrl,
+  fetchAssignmentHandoutBuffer,
   fetchSubmissionPdfBlobUrl,
+  fetchSubmissionPdfBuffer,
   removeAssignmentHandoutFile,
   submitAssignmentPdfForm,
   uploadAssignmentHandoutFile,
@@ -36,6 +38,10 @@ import {
 } from "../graphql/client";
 import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import {
+  AttachmentPreviewModal,
+  type AttachmentPreviewTarget,
+} from "../components/AttachmentPreviewModal";
 import {
   PdfMaterialViewerModal,
   type ViewableMaterial,
@@ -174,6 +180,7 @@ export const CourseDetailPage: React.FC = () => {
   const [matFile, setMatFile] = useState<File | null>(null);
   const [matUploading, setMatUploading] = useState(false);
   const [viewingMaterial, setViewingMaterial] = useState<ViewableMaterial | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const [materialToDelete, setMaterialToDelete] = useState<CourseMaterial | null>(null);
 
   // Assignment creation & submission state
@@ -376,21 +383,24 @@ export const CourseDetailPage: React.FC = () => {
     }
   };
 
-  const handleOpenHandout = async (activityId: number, fileName: string) => {
+  const handleOpenHandout = (activityId: number, fileName: string) => {
     setError("");
-    try {
-      const url = await fetchAssignmentHandoutBlobUrl(activityId, false);
-      const win = window.open(url, "_blank", "noopener,noreferrer");
-      if (!win) {
+    setPreviewTarget({
+      title: "Assignment Handout",
+      fileName: fileName || "assignment-handout.pdf",
+      mimeType: "application/pdf",
+      loadBuffer: () => fetchAssignmentHandoutBuffer(activityId),
+      onDownload: async () => {
+        const url = await fetchAssignmentHandoutBlobUrl(activityId, true);
         const a = document.createElement("a");
         a.href = url;
-        a.download = fileName;
+        a.download = fileName || "assignment-handout.pdf";
+        document.body.appendChild(a);
         a.click();
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not open handout PDF.");
-    }
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      },
+    });
   };
 
   const handleRemoveHandout = async (activityId: number) => {
@@ -404,21 +414,24 @@ export const CourseDetailPage: React.FC = () => {
     }
   };
 
-  const handleOpenSubmissionPdf = async (submissionId: number, fileName: string) => {
+  const handleOpenSubmissionPdf = (submissionId: number, fileName: string) => {
     setError("");
-    try {
-      const url = await fetchSubmissionPdfBlobUrl(submissionId, false);
-      const win = window.open(url, "_blank", "noopener,noreferrer");
-      if (!win) {
+    setPreviewTarget({
+      title: "Student Submission",
+      fileName: fileName || "student-submission.pdf",
+      mimeType: "application/pdf",
+      loadBuffer: () => fetchSubmissionPdfBuffer(submissionId),
+      onDownload: async () => {
+        const url = await fetchSubmissionPdfBlobUrl(submissionId, true);
         const a = document.createElement("a");
         a.href = url;
-        a.download = fileName;
+        a.download = fileName || "student-submission.pdf";
+        document.body.appendChild(a);
         a.click();
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not open submission PDF.");
-    }
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      },
+    });
   };
 
   const handleGradeSub = async (subId: number) => {
@@ -1357,6 +1370,11 @@ export const CourseDetailPage: React.FC = () => {
               </div>
             )}
           </section>
+
+          <AttachmentPreviewModal
+            target={previewTarget}
+            onClose={() => setPreviewTarget(null)}
+          />
 
           <PdfMaterialViewerModal
             material={viewingMaterial}

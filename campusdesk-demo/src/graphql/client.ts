@@ -381,3 +381,91 @@ export async function fetchNoticeAttachmentBlobUrl(noticeId: number, download = 
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
+
+/* ==========================================================================
+   Shared Binary Attachment Fetch & Download Helpers
+   ========================================================================== */
+
+export interface FetchedAttachment {
+  buffer: ArrayBuffer;
+  mimeType: string;
+  fileName: string | null;
+}
+
+function parseContentDispositionFileName(header: string | null): string | null {
+  if (!header) return null;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const basicMatch = /filename="?([^";]+)"?/i.exec(header);
+  return basicMatch?.[1]?.trim() || null;
+}
+
+export function triggerBlobDownload(
+  buffer: ArrayBuffer,
+  fileName: string,
+  mimeType = "application/octet-stream"
+): void {
+  const blob = new Blob([buffer], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName || "attachment";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function fetchProtectedAttachment(
+  endpointPath: string,
+  fallbackError: string
+): Promise<FetchedAttachment> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}${endpointPath}`, {
+    method: "GET",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: fallbackError }));
+    throw new Error(payload.error || fallbackError);
+  }
+  const mimeType = res.headers.get("Content-Type") || "application/octet-stream";
+  const fileName = parseContentDispositionFileName(res.headers.get("Content-Disposition"));
+  const buffer = await res.arrayBuffer();
+  return { buffer, mimeType, fileName };
+}
+
+export async function fetchNoticeAttachmentBuffer(noticeId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/notices/${noticeId}/attachment`,
+    "Could not load notice attachment."
+  );
+}
+
+export async function fetchLibraryPdfBuffer(bookId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/library/${bookId}/file`,
+    "Could not load library PDF document."
+  );
+}
+
+export async function fetchAssignmentHandoutBuffer(activityId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/assignments/${activityId}/handout`,
+    "Could not load assignment handout PDF."
+  );
+}
+
+export async function fetchSubmissionPdfBuffer(submissionId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/submissions/${submissionId}/file`,
+    "Could not load student submission PDF."
+  );
+}

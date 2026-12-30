@@ -199,6 +199,7 @@ model User {
   materialProgress          CourseMaterialProgress[] @relation("StudentMaterialProgress")
   materialPageReads         CourseMaterialPageRead[] @relation("StudentMaterialPageReads")
   createdNotices            Notice[]                 @relation("NoticeCreator")
+  uploadedAttachments       Attachment[]             @relation("AttachmentUploader")
   auditLogs                 AuditLog[]               @relation("AuditActor")
 
   @@index([role], map: "idx_users_role")
@@ -644,4 +645,25 @@ model Notice {
   @@index([isPinned, publishedAt], map: "idx_notices_pinned_published")
   @@index([expiresAt], map: "idx_notices_expires_at")
   @@map("notices")
+}
+
+model Attachment {
+  id            Int      @id @default(autoincrement())
+  module        String   @db.VarChar(60)
+  recordId      Int      @map("record_id")
+  storageKey    String   @unique @map("storage_key") @db.VarChar(160)
+  fileName      String   @map("file_name") @db.VarChar(255)
+  fileExtension String   @map("file_extension") @db.VarChar(20)
+  mimeType      String   @map("mime_type") @db.VarChar(120)
+  fileSizeBytes Int      @map("file_size_bytes")
+  content       Bytes    @db.LongBlob
+  uploadedBy    Int?     @map("uploaded_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  uploader User? @relation("AttachmentUploader", fields: [uploadedBy], references: [id], onDelete: SetNull)
+
+  @@index([module, recordId], map: "idx_attachments_module_record")
+  @@index([uploadedBy], map: "idx_attachments_uploader")
+  @@map("attachments")
 }

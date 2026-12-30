@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -7,6 +6,13 @@ import type { AppConfig } from "../config/env.js";
 import { AppError } from "../security/errors.js";
 import { canAccessAllDepartments } from "../security/permissions.js";
 import type { AuthenticatedUser } from "../security/session.js";
+import {
+  deleteAttachmentsForRecord,
+  findAttachmentByRecord,
+  generateAttachmentStorageKey,
+  replaceAttachmentForRecord,
+  validateAttachmentFile,
+} from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
 
 export const NOTICE_CATEGORIES = [
@@ -21,15 +27,15 @@ export const NOTICE_CATEGORIES = [
 
 export const NOTICE_AUDIENCES = ["ALL", "STUDENTS", "PROFESSORS", "HOD"] as const;
 
-const ALLOWED_ATTACHMENT_EXTS: Record<string, string> = {
-  ".pdf": "application/pdf",
-  ".doc": "application/msword",
-  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".txt": "text/plain",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-};
+const NOTICE_ALLOWED_EXTENSIONS = [
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".txt",
+  ".png",
+  ".jpg",
+  ".jpeg",
+] as const;
 
 const createNoticeSchema = z.object({
   title: z.string().trim().min(2, "Title must be at least 2 characters.").max(200),
@@ -584,6 +590,7 @@ export async function deleteNotice(
   }
 
   await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "notice", noticeId);
     await tx.notice.delete({ where: { id: noticeId } });
     await recordAuditLog(tx, {
       actorUserId: actor.id,
@@ -594,11 +601,6 @@ export async function deleteNotice(
     });
   });
 
-  if (existing.attachmentPath) {
-    const fullPath = path.resolve(getNoticeUploadsDir(config), existing.attachmentPath);
-    await fs.unlink(fullPath).catch(() => {});
-  }
-
   return { deleted: true, id: noticeId };
 }
 
@@ -607,7 +609,7 @@ export async function storeNoticeAttachment(
   config: AppConfig,
   actor: AuthenticatedUser,
   noticeId: number,
-  params: { originalName: string; buffer: Buffer }
+  params: { originalName: string; mimeType?: string; buffer: Buffer }
 ) {
   const existing = await prisma.notice.findUnique({ where: { id: noticeId } });
   if (!existing) {
@@ -617,58 +619,44 @@ export async function storeNoticeAttachment(
     throw new AppError("FORBIDDEN", "You do not have permission to upload attachments for this notice.");
   }
 
-  const safeBaseName = path.basename(params.originalName || "attachment.pdf");
-  const ext = path.extname(safeBaseName).toLowerCase();
-  const mimeType = ALLOWED_ATTACHMENT_EXTS[ext];
-  if (!mimeType) {
-    throw new AppError(
-      "BAD_USER_INPUT",
-      "Unsupported file type. Allowed formats: PDF, DOC, DOCX, TXT, PNG, JPG."
-    );
-  }
-  if (!params.buffer || params.buffer.length === 0) {
-    throw new AppError("BAD_USER_INPUT", "Uploaded attachment is empty.");
-  }
-  const maxBytes = config.maxPdfMb * 1024 * 1024;
-  if (params.buffer.length > maxBytes) {
-    throw new AppError(
-      "BAD_USER_INPUT",
-      `Attachment exceeds maximum size of ${config.maxPdfMb} MB.`,
-      413
-    );
-  }
-  if (ext === ".pdf" && !params.buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
-    throw new AppError("BAD_USER_INPUT", "Invalid PDF file content.");
-  }
-
-  const uploadsDir = getNoticeUploadsDir(config);
-  await fs.mkdir(uploadsDir, { recursive: true });
-  const storedFileName = `${crypto.randomBytes(16).toString("hex")}${ext}`;
-  const targetPath = path.resolve(uploadsDir, storedFileName);
-  if (!targetPath.startsWith(uploadsDir + path.sep)) {
-    throw new AppError("BAD_USER_INPUT", "Invalid storage path.");
-  }
-  await fs.writeFile(targetPath, params.buffer);
-
-  const updated = await prisma.notice.update({
-    where: { id: noticeId },
-    data: {
-      attachmentName: safeBaseName,
-      attachmentPath: storedFileName,
-      attachmentMime: mimeType,
-      attachmentBytes: params.buffer.length,
-    },
-    include: {
-      department: { select: { name: true } },
-      course: { select: { code: true, name: true } },
-      creator: { select: { fullName: true, role: true } },
-    },
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: NOTICE_ALLOWED_EXTENSIONS,
+    maxSizeMb: config.maxPdfMb,
+    label: "Notice attachment",
   });
 
-  if (existing.attachmentPath && existing.attachmentPath !== storedFileName) {
-    const oldPath = path.resolve(uploadsDir, existing.attachmentPath);
-    await fs.unlink(oldPath).catch(() => {});
-  }
+  const storageKey = generateAttachmentStorageKey(`notice-${noticeId}`, validated.fileExtension);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await replaceAttachmentForRecord(tx, {
+      module: "notice",
+      recordId: noticeId,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: actor.id,
+    });
+
+    return tx.notice.update({
+      where: { id: noticeId },
+      data: {
+        attachmentName: validated.fileName,
+        attachmentPath: storageKey,
+        attachmentMime: validated.mimeType,
+        attachmentBytes: validated.fileSizeBytes,
+      },
+      include: {
+        department: { select: { name: true } },
+        course: { select: { code: true, name: true } },
+        creator: { select: { fullName: true, role: true } },
+      },
+    });
+  });
 
   return serializeNotice(updated, actor);
 }
@@ -678,30 +666,41 @@ export async function resolveNoticeAttachment(
   config: AppConfig,
   actor: AuthenticatedUser,
   noticeId: number
-) {
+): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
   const visibility = await buildVisibilityWhere(prisma, actor, actor.role !== "student");
   const row = await prisma.notice.findFirst({
     where: { AND: [{ id: noticeId }, visibility] },
   });
-  if (!row || !row.attachmentPath || !row.attachmentName) {
+  if (!row || !row.attachmentName) {
     throw new AppError("NOT_FOUND", "Notice attachment not found.");
   }
 
-  const uploadsDir = getNoticeUploadsDir(config);
-  const filePath = path.resolve(uploadsDir, row.attachmentPath);
-  if (!filePath.startsWith(uploadsDir + path.sep)) {
-    throw new AppError("BAD_USER_INPUT", "Invalid attachment path.");
+  const stored = await findAttachmentByRecord(prisma, "notice", noticeId);
+  if (stored) {
+    return {
+      buffer: stored.buffer,
+      fileName: stored.fileName || row.attachmentName,
+      mimeType: stored.mimeType || row.attachmentMime || "application/octet-stream",
+    };
   }
 
-  try {
-    await fs.access(filePath);
-  } catch {
-    throw new AppError("NOT_FOUND", "Attachment file is no longer available on disk.");
+  // Read-only fallback for pre-migration legacy files if still present on disk
+  if (row.attachmentPath && !row.attachmentPath.startsWith("db:")) {
+    const uploadsDir = getNoticeUploadsDir(config);
+    const filePath = path.resolve(uploadsDir, row.attachmentPath);
+    if (filePath.startsWith(uploadsDir + path.sep)) {
+      try {
+        const buffer = await fs.readFile(filePath);
+        return {
+          buffer,
+          fileName: row.attachmentName,
+          mimeType: row.attachmentMime || "application/octet-stream",
+        };
+      } catch {
+        // Fall through to NOT_FOUND
+      }
+    }
   }
 
-  return {
-    filePath,
-    fileName: row.attachmentName,
-    mimeType: row.attachmentMime || "application/octet-stream",
-  };
+  throw new AppError("NOT_FOUND", "Attachment file is no longer available.");
 }

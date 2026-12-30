@@ -175,21 +175,32 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
     });
   }
 
-  // 6. Library Book
+  // 6. Library Book (stored directly in database attachments table)
   const existingBook = await prisma.libraryBook.findFirst();
   if (!existingBook) {
-    const samplePath = path.join(uploadsDir, "seed_algorithms_guide.pdf");
-    await fs.writeFile(samplePath, SAMPLE_PDF_BYTES);
-    await prisma.libraryBook.create({
+    const createdBook = await prisma.libraryBook.create({
       data: {
         title: "Algorithms & Data Structures Reference Guide",
         description: "Departmental study handbook covering complexity analysis, trees, and shortest-path algorithms.",
         subject: "Algorithms",
         departmentId: cse.id,
         fileName: "Algorithms_Reference_Guide.pdf",
-        storedPath: "seed_algorithms_guide.pdf",
+        storedPath: "db:library-seed-algorithms-guide.pdf",
         fileSizeBytes: SAMPLE_PDF_BYTES.length,
         mimeType: "application/pdf",
+        uploadedBy: prof.id,
+      },
+    });
+    await prisma.attachment.create({
+      data: {
+        module: "library",
+        recordId: createdBook.id,
+        storageKey: "db:library-seed-algorithms-guide.pdf",
+        fileName: "Algorithms_Reference_Guide.pdf",
+        fileExtension: ".pdf",
+        mimeType: "application/pdf",
+        fileSizeBytes: SAMPLE_PDF_BYTES.length,
+        content: SAMPLE_PDF_BYTES,
         uploadedBy: prof.id,
       },
     });

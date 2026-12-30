@@ -1,7 +1,15 @@
 import React, { useState } from "react";
 import { useQuery } from "@apollo/client";
 import { BookOpen, CheckCircle2, ClipboardList, Download, FileText, GraduationCap, X } from "lucide-react";
-import { fetchSubmissionPdfBlobUrl, resolveProfilePhotoUrl } from "../graphql/client";
+import {
+  fetchSubmissionPdfBlobUrl,
+  fetchSubmissionPdfBuffer,
+  resolveProfilePhotoUrl,
+} from "../graphql/client";
+import {
+  AttachmentPreviewModal,
+  type AttachmentPreviewTarget,
+} from "./AttachmentPreviewModal";
 import { STUDENT_ACADEMIC_ANALYSIS_QUERY } from "../graphql/operations";
 
 interface StudentAcademicAnalysisModalProps {
@@ -45,6 +53,7 @@ export const StudentAcademicAnalysisModal: React.FC<StudentAcademicAnalysisModal
   onClose,
 }) => {
   const [downloadErr, setDownloadErr] = useState("");
+  const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const { data, loading, error } = useQuery(STUDENT_ACADEMIC_ANALYSIS_QUERY, {
     variables: {
       studentId: studentId ?? 0,
@@ -59,21 +68,24 @@ export const StudentAcademicAnalysisModal: React.FC<StudentAcademicAnalysisModal
 
   const analysis = data?.studentAcademicAnalysis;
 
-  const handleOpenSubmissionPdf = async (submissionId: number, fileName: string) => {
+  const handleOpenSubmissionPdf = (submissionId: number, fileName: string) => {
     setDownloadErr("");
-    try {
-      const url = await fetchSubmissionPdfBlobUrl(submissionId, false);
-      const win = window.open(url, "_blank", "noopener,noreferrer");
-      if (!win) {
+    setPreviewTarget({
+      title: "Student Submission",
+      fileName: fileName || "student-submission.pdf",
+      mimeType: "application/pdf",
+      loadBuffer: () => fetchSubmissionPdfBuffer(submissionId),
+      onDownload: async () => {
+        const url = await fetchSubmissionPdfBlobUrl(submissionId, true);
         const a = document.createElement("a");
         a.href = url;
-        a.download = fileName;
+        a.download = fileName || "student-submission.pdf";
+        document.body.appendChild(a);
         a.click();
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch (err) {
-      setDownloadErr(err instanceof Error ? err.message : "Could not open submission PDF.");
-    }
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      },
+    });
   };
 
   return (
@@ -422,6 +434,10 @@ export const StudentAcademicAnalysisModal: React.FC<StudentAcademicAnalysisModal
           )}
         </div>
       </div>
+      <AttachmentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 };

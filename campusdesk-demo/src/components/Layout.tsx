@@ -15,6 +15,7 @@ import {
 } from "../services/notificationState";
 import { isSuperAdminSubject, userHasPermission } from "../utils/permissions";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { GlobalSearch } from "./GlobalSearch";
 
 interface NavItem {
   path: string;
@@ -472,6 +473,8 @@ export const Layout: React.FC = () => {
               <h2>{pageTitle}</h2>
             </div>
           </div>
+
+          <GlobalSearch />
 
           <div ref={headerControlsRef} className="header-controls">
             {/* Notifications Menu */}

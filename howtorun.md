@@ -32,9 +32,10 @@
    ```
 
    `start-dev.ps1` automatically handles:
+
    * Creating missing `.env` files for `campusdesk-api`, `campusdesk-demo`, and `helpbot-service`
    * Installing/repairing missing `node_modules` (including `prisma` and `tsx`)
-   * Verifying and regenerating `@prisma/client` if uninitialized
+   * Verifying and regenerating `@prisma/client` if uninitialized or out of date
    * Starting the local MySQL 8 container via Docker Compose (if not already running on `127.0.0.1:3306`)
    * Running pending Prisma migrations and seeding demo accounts when the database is empty
    * Creating `helpbot-service\.venv`, installing `requirements.txt`, and starting HelpBot on port `8200` (required for the floating widget)
@@ -64,11 +65,13 @@
   ```powershell
   .\start-dev.ps1 -Migrate
   ```
+
 * **Skip migration check on startup:**
 
   ```powershell
   .\start-dev.ps1 -SkipMigrate
   ```
+
 * **Check API, Frontend, and HelpBot Bridge health:**
 
   ```powershell
@@ -93,6 +96,62 @@
 * **HOD:** `hod.admin` / `HodPass@2026`
 * **Professor:** `prof.navarro` / `ProfPass@2026`
 * **Student:** `stu.mayachen` / `StudentPass@2026`
+
+---
+
+## Checking the Local Database (Developers)
+
+> **Note:** CampusDesk ERP uses **MySQL 8.0** (port `3306`), not Microsoft SQL Server. **SSMS (SQL Server Management Studio) cannot connect to MySQL** — use Prisma Studio, a MySQL GUI client, or the Docker MySQL CLI below instead.
+
+### Local Database Credentials
+
+Your active connection string is stored in `campusdesk-api\.env` under `DATABASE_URL`. To print it in PowerShell:
+
+```powershell
+Select-String -Path .\campusdesk-api\.env -Pattern '^DATABASE_URL='
+```
+
+Default local development values (from `campusdesk-api\.env.example` and `infrastructure\docker-compose.local.yml`):
+
+| Field | Default Local Value |
+| --- | --- |
+| Engine | MySQL 8.0 |
+| Host / Server | `127.0.0.1` *(or `localhost`)* |
+| Port | `3306` |
+| Database | `campusdesk_dev` |
+| Username | `campusdesk` |
+| Password | `campusdesk_dev_pw` |
+| Docker Root User *(optional)* | `root` / `root_dev_pw` |
+
+### Option 1: Prisma Studio *(Fastest — Already Installed, No Credentials Needed)*
+
+```powershell
+cd campusdesk-api
+npx prisma studio
+```
+
+Opens a visual browser UI at `http://localhost:5555` using `campusdesk-api\.env` automatically so you can browse and edit tables (`users`, `notices`, `attachments`, `library_books`, `course_materials`, etc.).
+
+### Option 2: Desktop GUI Client *(SSMS Equivalent for MySQL)*
+
+Use **DBeaver Community** (supports both MySQL and SQL Server), **MySQL Workbench**, or **HeidiSQL**:
+
+1. Create a new **MySQL** connection.
+2. Enter Host `127.0.0.1`, Port `3306`, Database `campusdesk_dev`, Username `campusdesk`, and Password `campusdesk_dev_pw` *(or your customized values from `campusdesk-api\.env`)*.
+
+### Option 3: Docker MySQL CLI Quick Check
+
+List all tables:
+
+```powershell
+docker compose -f infrastructure/docker-compose.local.yml exec mysql mysql -u campusdesk -pcampusdesk_dev_pw campusdesk_dev -e "SHOW TABLES;"
+```
+
+Check stored attachments metadata:
+
+```powershell
+docker compose -f infrastructure/docker-compose.local.yml exec mysql mysql -u campusdesk -pcampusdesk_dev_pw campusdesk_dev -e "SELECT id, module, record_id, file_name, file_size_bytes, created_at FROM attachments ORDER BY id DESC LIMIT 20;"
+```
 
 ---
 
@@ -143,7 +202,7 @@ chmod +x ./scripts/*.sh
      -H "Access-Control-Request-Method: POST" \
      -H "Access-Control-Request-Headers: content-type,x-helpbot-tenant-id,x-helpbot-user-id,x-helpbot-user-role"
    ```
-   Confirm `Access-Control-Allow-Origin: https://<FRONTEND_HOST>`, `Access-Control-Allow-Credentials: true`, and `X-HelpBot-Tenant-Id,X-HelpBot-User-Id,X-HelpBot-User-Role` in `Access-Control-Allow-Headers`.
 
-3. **Verify in Browser:**
-   Sign in at `https://<FRONTEND_HOST>`, confirm the floating HelpBot launcher button appears in the bottom-right corner (`<helpbot-assistant>` in DOM), persists across page refreshes and navigation, and responds to chat messages without 401 or CORS errors in DevTools Console.
+   Confirm `Access-Control-Allow-Origin: https://<FRONTEND_HOST>`, `Access-Control-Allow-Credentials: true`, and `X-HelpBot-Tenant-Id, X-HelpBot-User-Id, X-HelpBot-User-Role` in `Access-Control-Allow-Headers`.
+
+3. **Verify in Browser:** Sign in at `https://<FRONTEND_HOST>`, confirm the floating HelpBot launcher button appears in the bottom-right corner (`<helpbot-assistant>` in DOM), persists across page refreshes and navigation, and responds to chat messages without 401 or CORS errors in DevTools Console.

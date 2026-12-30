@@ -1,7 +1,10 @@
+import { useAppNavigation } from "../context/NavigationContext";
+import { SafeNavLink } from "./SafeNavLink";
+import { isSettingsUtilityRoute } from "../utils/navigation";
 import { useToast } from "../context/ToastContext";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Settings } from "lucide-react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { ArrowLeft, Settings } from "lucide-react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@apollo/client";
 import { useAuth } from "../context/AuthContext";
 import { NOTIFICATIONS_QUERY } from "../graphql/operations";
@@ -222,6 +225,15 @@ export const Layout: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
+  const {
+    showBackButton,
+    goBack,
+    navigateSafely,
+    currentFullPath,
+    pendingBackConfirm,
+    confirmDiscardAndGoBack,
+    cancelDiscardAndStay,
+  } = useAppNavigation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
@@ -338,7 +350,7 @@ export const Layout: React.FC = () => {
     setReadIds(markNotificationRead(user.id, readIds, notification.id));
     setShowNotifications(false);
     if (notification.route) {
-      navigate(notification.route);
+      navigateSafely(notification.route);
     }
   };
 
@@ -401,7 +413,7 @@ export const Layout: React.FC = () => {
           <ul className="nav-list">
             {visibleNavItems.map((item) => (
               <li key={item.path}>
-                <NavLink
+                <SafeNavLink
                   className={({ isActive }) =>
                     `nav-link ${isActive ? "router-link-active" : ""}`
                   }
@@ -413,7 +425,7 @@ export const Layout: React.FC = () => {
                     <span className="nav-link-title">{item.pageTitle}</span>
                     <small>{item.navSubtitle}</small>
                   </span>
-                </NavLink>
+                </SafeNavLink>
               </li>
             ))}
           </ul>
@@ -441,6 +453,19 @@ export const Layout: React.FC = () => {
                 <line x1="3" y1="18" x2="21" y2="18" />
               </svg>
             </button>
+
+            {showBackButton && (
+              <button
+                type="button"
+                className="header-back-btn"
+                onClick={goBack}
+                aria-label="Go back"
+                title="Go back"
+              >
+                <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
+                <span className="header-back-label">Back</span>
+              </button>
+            )}
 
             <div className="header-meta">
               <span className="header-breadcrumb">CampusDesk ERP / {pageTitle}</span>
@@ -529,22 +554,46 @@ export const Layout: React.FC = () => {
                     </div>
                   </div>
                   <div className="settings-menu-divider" />
-                  <NavLink className="settings-menu-item" to="/settings" role="menuitem">
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/settings/general"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
                     <Settings size={16} strokeWidth={1.8} aria-hidden="true" />
                     <span>Settings</span>
-                  </NavLink>
-                  <NavLink className="settings-menu-item" to="/change-password" role="menuitem">
+                  </SafeNavLink>
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/change-password"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
                     <span>Change Password</span>
-                  </NavLink>
-                  <NavLink className="settings-menu-item" to="/help-support" role="menuitem">
+                  </SafeNavLink>
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/help-support"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><path d="M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z" /><path d="M17 20c-1 1-2 2-5 2" /></svg>
                     <span>Help &amp; Support</span>
-                  </NavLink>
-                  <NavLink className="settings-menu-item" to="/about" role="menuitem">
+                  </SafeNavLink>
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/about"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><line x1="12" y1="11" x2="12" y2="16" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
                     <span>About CampusDesk</span>
-                  </NavLink>
+                  </SafeNavLink>
                   <div className="settings-menu-divider" />
                   <button type="button" className="settings-menu-item settings-menu-signout" role="menuitem" onClick={handleLogout}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
@@ -574,6 +623,17 @@ export const Layout: React.FC = () => {
         onCancel={() => {
           if (!loggingOut) setShowLogoutConfirm(false);
         }}
+      />
+
+      <ConfirmDialog
+        open={pendingBackConfirm}
+        title="Discard unsaved changes?"
+        description="You have unsaved changes on this page. Leaving now will discard them."
+        confirmLabel="Discard & Go Back"
+        cancelLabel="Stay"
+        danger
+        onConfirm={confirmDiscardAndGoBack}
+        onCancel={cancelDiscardAndStay}
       />
     </div>
   );

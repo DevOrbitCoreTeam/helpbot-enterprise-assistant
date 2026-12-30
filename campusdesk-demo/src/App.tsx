@@ -1,3 +1,4 @@
+import { NavigationProvider } from "./context/NavigationContext";
 import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ApolloProvider } from "@apollo/client";
@@ -78,6 +79,7 @@ const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 export const AppRoutes: React.FC = () => (
+  <NavigationProvider>
   <Routes>
     <Route
       path="/login"
@@ -300,6 +302,7 @@ export const AppRoutes: React.FC = () => (
     </Route>
     <Route path="*" element={<Navigate to="/dashboard" replace />} />
   </Routes>
+  </NavigationProvider>
 );
 
 export const App: React.FC = () => (

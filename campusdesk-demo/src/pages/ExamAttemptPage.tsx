@@ -1,6 +1,6 @@
 import { useFeedbackToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ExamAttemptSkeleton } from "../components/Skeletons";
@@ -162,9 +162,6 @@ export const ExamAttemptPage: React.FC = () => {
                 Duration: {exam.durationMinutes} min · {questions.length} Questions
               </p>
             </div>
-            <Link className="btn btn-sm" to="/exams">
-              Back to Exams
-            </Link>
           </div>
 
           {exam.instructions && <p className="notice-box">{exam.instructions}</p>}

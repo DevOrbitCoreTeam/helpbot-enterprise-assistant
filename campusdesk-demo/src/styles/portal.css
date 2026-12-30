@@ -2316,3 +2316,51 @@ form + .notice-box {
     gap: 5px;
   }
 }
+
+/* ==========================================================================
+   Centralized Context-Aware Back Navigation Button
+   ========================================================================== */
+.header-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--erp-radius-md);
+  border: 1px solid var(--erp-border);
+  background-color: var(--erp-surface);
+  color: var(--erp-text-primary);
+  font-size: var(--erp-text-sm);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--erp-duration-fast) var(--erp-ease),
+    border-color var(--erp-duration-fast) var(--erp-ease),
+    color var(--erp-duration-fast) var(--erp-ease);
+}
+
+.header-back-btn:hover {
+  background-color: var(--erp-surface-hover);
+  border-color: var(--erp-primary-border);
+  color: var(--erp-primary);
+}
+
+.header-back-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--erp-shadow-focus);
+}
+
+@media (max-width: 640px) {
+  .header-back-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+
+  .header-back-label {
+    display: none;
+  }
+}

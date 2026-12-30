@@ -469,9 +469,6 @@ export const CourseDetailPage: React.FC = () => {
                 </p>
               </div>
               <div className="toolbar">
-                <Link className="btn btn-sm" to="/courses">
-                  Back to Courses
-                </Link>
                 {effectiveScope === "student" && !course.isRegistered && (
                   <button
                     type="button"
@@ -1192,7 +1189,7 @@ export const CourseDetailPage: React.FC = () => {
                     </p>
                   </div>
                   {canManage && (
-                    <Link className="btn btn-sm btn-primary" to="/exams/new">
+                    <Link className="btn btn-sm btn-primary" to="/exams/new" state={{ returnTo: `/courses/${course.id}` }}>
                       <Plus size={15} /> Create Online Q&amp;A
                     </Link>
                   )}
@@ -1264,14 +1261,14 @@ export const CourseDetailPage: React.FC = () => {
                                 {effectiveScope === "student" ? (
                                   <Link
                                     className="btn btn-sm btn-primary"
-                                    to={`/exams/${ex.id}/attempt`}
+                                    to={`/exams/${ex.id}/attempt`} state={{ returnTo: `/courses/${course.id}` }}
                                   >
                                     {ex.attemptStatus ? "View Attempt" : "Take Test"}
                                   </Link>
                                 ) : (
                                   <Link
                                     className="btn btn-sm btn-primary"
-                                    to={`/exams/${ex.id}/evaluate`}
+                                    to={`/exams/${ex.id}/evaluate`} state={{ returnTo: `/courses/${course.id}` }}
                                   >
                                     Review &amp; Publish
                                   </Link>

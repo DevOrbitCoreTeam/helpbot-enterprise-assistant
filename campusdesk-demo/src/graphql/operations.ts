@@ -226,6 +226,90 @@ export const DASHBOARD_SUMMARY_QUERY = gql`
           route
         }
       }
+      hodDashboard {
+        departmentName
+        departmentCode
+        totalDepartments
+        totalUserTypes
+        activeUsersCount
+        libraryBookCount
+        attendanceRatePercent
+        performance {
+          overallPercent
+          passedPercent
+          failedPercent
+          evaluatedAttempts
+          feeCollectionPercent
+          activeCourseCount
+        }
+        recentActivities {
+          id
+          type
+          title
+          subtitle
+          timestampLabel
+          category
+          priority
+          statusLabel
+          route
+        }
+        courses {
+          id
+          code
+          name
+          professorName
+          departmentName
+          academicYear
+          duration
+          enrolledStudents
+          activityCount
+          pendingReviews
+          averageProgress
+        }
+      }
+      professorDashboard {
+        profileStatus
+        academicYear
+        departmentName
+        gradedSubmissions
+        totalSubmissions
+        libraryBookCount
+        upcomingClasses {
+          id
+          type
+          title
+          subtitle
+          timestampLabel
+          category
+          priority
+          statusLabel
+          route
+        }
+        recentUpdates {
+          id
+          type
+          title
+          subtitle
+          timestampLabel
+          category
+          priority
+          statusLabel
+          route
+        }
+        myCourses {
+          id
+          code
+          name
+          professorName
+          departmentName
+          academicYear
+          duration
+          enrolledStudents
+          activityCount
+          pendingReviews
+          averageProgress
+        }
+      }
     }
   }
 `;

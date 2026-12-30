@@ -255,11 +255,73 @@ export const typeDefs = `#graphql
     announcements: [StudentDashboardAnnouncement!]!
   }
 
+  type RoleDashboardFeedItem {
+    id: String!
+    type: String!
+    title: String!
+    subtitle: String
+    timestampLabel: String!
+    category: String!
+    priority: String!
+    statusLabel: String!
+    route: String!
+  }
+
+  type RoleDashboardCourseItem {
+    id: Int!
+    code: String!
+    name: String!
+    professorName: String!
+    departmentName: String
+    academicYear: String!
+    duration: String!
+    enrolledStudents: Int!
+    activityCount: Int!
+    pendingReviews: Int!
+    averageProgress: Int!
+  }
+
+  type DepartmentPerformanceSummary {
+    overallPercent: Int!
+    passedPercent: Int!
+    failedPercent: Int!
+    evaluatedAttempts: Int!
+    feeCollectionPercent: Int!
+    activeCourseCount: Int!
+  }
+
+  type HodDashboardDetails {
+    departmentName: String
+    departmentCode: String
+    totalDepartments: Int!
+    totalUserTypes: Int!
+    activeUsersCount: Int!
+    libraryBookCount: Int!
+    attendanceRatePercent: Int!
+    performance: DepartmentPerformanceSummary!
+    recentActivities: [RoleDashboardFeedItem!]!
+    courses: [RoleDashboardCourseItem!]!
+  }
+
+  type ProfessorDashboardDetails {
+    profileStatus: String!
+    academicYear: String
+    departmentName: String
+    gradedSubmissions: Int!
+    totalSubmissions: Int!
+    libraryBookCount: Int!
+    upcomingClasses: [RoleDashboardFeedItem!]!
+    recentUpdates: [RoleDashboardFeedItem!]!
+    myCourses: [RoleDashboardCourseItem!]!
+  }
+
   type DashboardSummary {
     role: UserRole!
     profileStatus: String
     metrics: DashboardMetrics!
     studentDashboard: StudentDashboardDetails
+    hodDashboard: HodDashboardDetails
+    professorDashboard: ProfessorDashboardDetails
   }
 
   type UserRecord {

@@ -365,7 +365,7 @@ export const DashboardSkeleton: React.FC<{
   kpiCount?: number;
   role?: "super_admin" | "hod" | "professor" | "student" | "custom";
 }> = ({ kpiCount = 4, role }) => {
-  if (role === "student") {
+  if (role) {
     return (
       <div
         className="student-dashboard"

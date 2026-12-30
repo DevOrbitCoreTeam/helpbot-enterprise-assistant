@@ -1,7 +1,8 @@
 param(
   [switch]$Migrate,
   [switch]$SkipMigrate,
-  [switch]$NoWait
+  [switch]$NoWait,
+  [switch]$NoWatch
 )
 
 $ErrorActionPreference = "Continue"
@@ -173,7 +174,13 @@ function Resolve-PortInstant {
 }
 
 function Start-LoggedProcess {
-  param([string]$Name, [string]$Directory, [string]$FilePath, [string]$Arguments)
+  param(
+    [string]$Name,
+    [string]$Directory,
+    [string]$FilePath,
+    [string]$Arguments,
+    [int]$Port = 0
+  )
   $safeName = $Name -replace '[^a-zA-Z0-9_-]', '-'
   $stdout = Join-Path $LogDir "$safeName.out.log"
   $stderr = Join-Path $LogDir "$safeName.err.log"
@@ -186,9 +193,19 @@ function Start-LoggedProcess {
       -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
     Set-Content -Path $pidFile -Value $proc.Id -Encoding ASCII
-    $script:Processes += [pscustomobject]@{
-      Name = $Name; Process = $proc; Out = $stdout; Err = $stderr; NotifiedExit = $false
+    $entry = [pscustomobject]@{
+      Name = $Name
+      Directory = $Directory
+      FilePath = $FilePath
+      Arguments = $Arguments
+      Port = $Port
+      PidFile = $pidFile
+      Process = $proc
+      Out = $stdout
+      Err = $stderr
+      NotifiedExit = $false
     }
+    $script:Processes = @($script:Processes | Where-Object { $_.Name -ne $Name }) + $entry
     $script:Readers[$stdout] = 0L
     $script:Readers[$stderr] = 0L
     return $true
@@ -196,6 +213,276 @@ function Start-LoggedProcess {
     Write-Warning "[$Name] Launch failed: $($_.Exception.Message)"
     return $false
   }
+}
+
+function Stop-ServiceProcess {
+  param([pscustomobject]$Entry)
+  if (-not $Entry) { return }
+  try {
+    $Entry.Process.Refresh()
+    if (-not $Entry.Process.HasExited) {
+      & taskkill.exe /PID $Entry.Process.Id /T /F 2>$null | Out-Null
+    }
+  } catch {}
+  if ($Entry.PidFile -and (Test-Path $Entry.PidFile)) {
+    Remove-Item $Entry.PidFile -Force -ErrorAction SilentlyContinue
+  }
+  if ($Entry.Port -gt 0) {
+    for ($i = 0; $i -lt 20; $i++) {
+      if (Test-CanBindPort -Port $Entry.Port) { break }
+      Start-Sleep -Milliseconds 150
+    }
+  }
+}
+
+function Restart-LoggedService {
+  param([string]$Name)
+  $existing = $script:Processes | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
+  if (-not $existing) {
+    Write-Host "[GitWatch] $Name is not managed in this session -> skipping restart." -ForegroundColor DarkGray
+    return $false
+  }
+  Write-Host "[GitWatch] Restarting $Name on port $($existing.Port)..." -ForegroundColor Yellow
+  Stop-ServiceProcess -Entry $existing
+  $ok = Start-LoggedProcess -Name $existing.Name -Directory $existing.Directory `
+    -FilePath $existing.FilePath -Arguments $existing.Arguments -Port $existing.Port
+  if ($ok) {
+    Write-Host "[GitWatch] $Name restarted successfully on port $($existing.Port)." -ForegroundColor Green
+  } else {
+    Write-Host "[GitWatch] Failed to restart $Name. Unaffected services remain running." -ForegroundColor Red
+  }
+  return $ok
+}
+
+function Get-GitState {
+  param([string]$GitExe, [string]$RepoDir)
+  if (-not $GitExe -or -not (Test-Path (Join-Path $RepoDir ".git"))) { return $null }
+  if (Test-Path (Join-Path $RepoDir ".git\index.lock")) { return $null }
+  $branch = (& $GitExe -C $RepoDir rev-parse --abbrev-ref HEAD 2>$null | Select-Object -First 1)
+  if ($LASTEXITCODE -ne 0 -or -not $branch) { return $null }
+  $commit = (& $GitExe -C $RepoDir rev-parse HEAD 2>$null | Select-Object -First 1)
+  if ($LASTEXITCODE -ne 0 -or -not $commit) { return $null }
+  return [pscustomobject]@{
+    Branch = $branch.Trim()
+    Commit = $commit.Trim()
+  }
+}
+
+function Get-GitChangedFiles {
+  param([string]$GitExe, [string]$RepoDir, [string]$OldCommit, [string]$NewCommit)
+  if ($OldCommit -eq $NewCommit) {
+    return [pscustomobject]@{ Ok = $true; Files = @() }
+  }
+  $out = & $GitExe -C $RepoDir diff --name-only $OldCommit $NewCommit 2>$null
+  if ($LASTEXITCODE -ne 0) {
+    return [pscustomobject]@{ Ok = $false; Files = @() }
+  }
+  $files = @()
+  foreach ($line in $out) {
+    $trimmed = $line.Trim()
+    if ($trimmed.Length -gt 0) {
+      $files += ($trimmed -replace '\\', '/')
+    }
+  }
+  return [pscustomobject]@{ Ok = $true; Files = $files }
+}
+
+function Get-AffectedServicePlan {
+  param([string[]]$ChangedFiles)
+  $plan = [pscustomobject]@{
+    BackendNeedsInstall = $false
+    BackendNeedsPrismaGenerate = $false
+    BackendNeedsPrismaMigrate = $false
+    BackendSchemaOnlyChange = $false
+    BackendNeedsRestart = $false
+    FrontendNeedsInstall = $false
+    FrontendNeedsRestart = $false
+    FrontendHasHotReload = $false
+    HelpBotNeedsInstall = $false
+    HelpBotNeedsRestart = $false
+    InfraOrScriptChanged = $false
+  }
+
+  $schemaChanged = $false
+  foreach ($file in $ChangedFiles) {
+    if ($file -like "campusdesk-api/*") {
+      if ($file -eq "campusdesk-api/package.json" -or $file -eq "campusdesk-api/package-lock.json") {
+        $plan.BackendNeedsInstall = $true
+        $plan.BackendNeedsRestart = $true
+      } elseif ($file -eq "campusdesk-api/prisma/schema.prisma") {
+        $schemaChanged = $true
+        $plan.BackendNeedsPrismaGenerate = $true
+        $plan.BackendNeedsRestart = $true
+      } elseif ($file -like "campusdesk-api/prisma/migrations/*") {
+        $plan.BackendNeedsPrismaGenerate = $true
+        $plan.BackendNeedsPrismaMigrate = $true
+        $plan.BackendNeedsRestart = $true
+      } elseif ($file -like "campusdesk-api/src/*" -or $file -like "campusdesk-api/prisma/*" -or $file -like "campusdesk-api/tsconfig*" -or $file -like "campusdesk-api/.env*") {
+        $plan.BackendNeedsRestart = $true
+      }
+    } elseif ($file -like "campusdesk-demo/*") {
+      if ($file -eq "campusdesk-demo/package.json" -or $file -eq "campusdesk-demo/package-lock.json") {
+        $plan.FrontendNeedsInstall = $true
+        $plan.FrontendNeedsRestart = $true
+      } elseif ($file -like "campusdesk-demo/vite.config*" -or $file -like "campusdesk-demo/tsconfig*" -or $file -eq "campusdesk-demo/index.html" -or $file -like "campusdesk-demo/.env*") {
+        $plan.FrontendNeedsRestart = $true
+      } elseif ($file -like "campusdesk-demo/src/*" -or $file -like "campusdesk-demo/public/*") {
+        $plan.FrontendHasHotReload = $true
+      }
+    } elseif ($file -like "helpbot-service/*") {
+      if ($file -eq "helpbot-service/requirements.txt") {
+        $plan.HelpBotNeedsInstall = $true
+        $plan.HelpBotNeedsRestart = $true
+      } elseif ($file -like "helpbot-service/backend/*" -or $file -like "helpbot-service/.env*") {
+        $plan.HelpBotNeedsRestart = $true
+      }
+    } elseif ($file -eq "scripts/start-dev.ps1" -or $file -eq "start-dev.ps1" -or $file -like "infrastructure/docker-compose*") {
+      $plan.InfraOrScriptChanged = $true
+    }
+  }
+
+  if ($schemaChanged -and (-not $plan.BackendNeedsPrismaMigrate)) {
+    $plan.BackendSchemaOnlyChange = $true
+  }
+  return $plan
+}
+
+function Invoke-SelectiveServiceUpdate {
+  param(
+    [string]$GitExe,
+    [pscustomobject]$PreviousGit,
+    [pscustomobject]$CurrentGit,
+    [string]$NpmExe,
+    [string]$HelpBotVenvPy,
+    [string]$HelpBotReq,
+    [bool]$MySqlConnected,
+    [bool]$SkipDbMigrate
+  )
+
+  $oldShort = $PreviousGit.Commit.Substring(0, [Math]::Min(7, $PreviousGit.Commit.Length))
+  $newShort = $CurrentGit.Commit.Substring(0, [Math]::Min(7, $CurrentGit.Commit.Length))
+  $ts = (Get-Date).ToString("HH:mm:ss")
+
+  Write-Host ""
+  Write-Host "============================================================" -ForegroundColor Cyan
+  Write-Host "[$ts] [GitWatch] Git change detected: $($PreviousGit.Branch) ($oldShort) -> $($CurrentGit.Branch) ($newShort)" -ForegroundColor Cyan
+  Write-Host "============================================================" -ForegroundColor Cyan
+
+  # Brief pause so Git finishes flushing working-tree files before diff/build
+  Start-Sleep -Milliseconds 300
+
+  $diffResult = Get-GitChangedFiles -GitExe $GitExe -RepoDir $RootDir -OldCommit $PreviousGit.Commit -NewCommit $CurrentGit.Commit
+  if (-not $diffResult.Ok) {
+    Write-Host "[GitWatch] Could not compute git diff -> restarting all running services safely." -ForegroundColor Yellow
+    [void](Restart-LoggedService -Name "Backend")
+    [void](Restart-LoggedService -Name "Frontend")
+    [void](Restart-LoggedService -Name "HelpBot")
+    return
+  }
+
+  if ($diffResult.Files.Count -eq 0) {
+    Write-Host "[GitWatch] No file changes between commits -> all services remain running." -ForegroundColor DarkGray
+    return
+  }
+
+  $plan = Get-AffectedServicePlan -ChangedFiles $diffResult.Files
+
+  # 1. Backend selective rebuild & restart
+  if ($plan.BackendNeedsRestart) {
+    $backendReady = $true
+    if ($plan.BackendNeedsInstall) {
+      Write-Host "[GitWatch] Backend: package changes detected -> running npm install..." -ForegroundColor Yellow
+      Push-Location $ApiDir
+      & $NpmExe install
+      $installCode = $LASTEXITCODE
+      Pop-Location
+      if ($installCode -ne 0) {
+        Write-Host "[GitWatch] Backend: npm install failed (exit $installCode). Skipping Backend restart; other services remain running." -ForegroundColor Red
+        $backendReady = $false
+      }
+    }
+
+    if ($backendReady -and $plan.BackendNeedsPrismaGenerate) {
+      Write-Host "[GitWatch] Backend: Prisma schema/migration changes detected -> generating Prisma Client..." -ForegroundColor Yellow
+      Push-Location $ApiDir
+      & $NpmExe exec -- prisma generate
+      $genCode = $LASTEXITCODE
+      Pop-Location
+      if ($genCode -ne 0) {
+        Write-Host "[GitWatch] Backend: prisma generate failed (exit $genCode). Skipping Backend restart; other services remain running." -ForegroundColor Red
+        $backendReady = $false
+      }
+    }
+
+    if ($backendReady -and $plan.BackendNeedsPrismaMigrate -and (-not $SkipDbMigrate)) {
+      if ($MySqlConnected) {
+        Write-Host "[GitWatch] Backend: applying Prisma migrations..." -ForegroundColor Yellow
+        Push-Location $ApiDir
+        & $NpmExe exec -- prisma migrate deploy
+        $migCode = $LASTEXITCODE
+        Pop-Location
+        if ($migCode -ne 0) {
+          Write-Host "[GitWatch] Backend: prisma migrate deploy failed (exit $migCode). Continuing with restart; verify DB state." -ForegroundColor Red
+        }
+      } else {
+        Write-Host "[GitWatch] Backend: MySQL was not connected at startup -> skipping prisma migrate deploy." -ForegroundColor Yellow
+      }
+    } elseif ($backendReady -and $plan.BackendSchemaOnlyChange) {
+      Write-Host "[GitWatch] Backend: schema.prisma changed without a new migration file -> run 'npx prisma migrate dev' if new tables/columns are needed." -ForegroundColor Yellow
+    }
+
+    if ($backendReady) {
+      [void](Restart-LoggedService -Name "Backend")
+    }
+  } else {
+    Write-Host "[GitWatch] Backend: no changes -> keeping running." -ForegroundColor DarkGray
+  }
+
+  # 2. Frontend selective rebuild / HMR
+  if ($plan.FrontendNeedsRestart) {
+    $frontendReady = $true
+    if ($plan.FrontendNeedsInstall) {
+      Write-Host "[GitWatch] Frontend: package changes detected -> running npm install..." -ForegroundColor Yellow
+      Push-Location $FrontendDir
+      & $NpmExe install
+      $feInstallCode = $LASTEXITCODE
+      Pop-Location
+      if ($feInstallCode -ne 0) {
+        Write-Host "[GitWatch] Frontend: npm install failed (exit $feInstallCode). Skipping Frontend restart; other services remain running." -ForegroundColor Red
+        $frontendReady = $false
+      }
+    }
+    if ($frontendReady) {
+      [void](Restart-LoggedService -Name "Frontend")
+    }
+  } elseif ($plan.FrontendHasHotReload) {
+    Write-Host "[GitWatch] Frontend: UI changes detected -> Vite HMR will hot-reload automatically (no restart needed)." -ForegroundColor Green
+  } else {
+    Write-Host "[GitWatch] Frontend: no changes -> keeping running." -ForegroundColor DarkGray
+  }
+
+  # 3. HelpBot selective rebuild & restart
+  if ($plan.HelpBotNeedsRestart) {
+    $helpbotReady = $true
+    if ($plan.HelpBotNeedsInstall -and (Test-Path $HelpBotVenvPy) -and (Test-Path $HelpBotReq)) {
+      Write-Host "[GitWatch] HelpBot: requirements.txt changed -> installing Python dependencies..." -ForegroundColor Yellow
+      & $HelpBotVenvPy -m pip install --disable-pip-version-check -r $HelpBotReq
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "[GitWatch] HelpBot: pip install failed (exit $LASTEXITCODE). Skipping HelpBot restart; other services remain running." -ForegroundColor Red
+        $helpbotReady = $false
+      }
+    }
+    if ($helpbotReady) {
+      [void](Restart-LoggedService -Name "HelpBot")
+    }
+  } else {
+    Write-Host "[GitWatch] HelpBot: no changes -> keeping running." -ForegroundColor DarkGray
+  }
+
+  if ($plan.InfraOrScriptChanged) {
+    Write-Host "[GitWatch] Note: start-dev.ps1 or docker-compose changed; restart this launcher if you want those script/container changes applied." -ForegroundColor Yellow
+  }
+  Write-Host ""
 }
 
 function Show-NewLogLines {
@@ -330,10 +617,10 @@ $env:VITE_DEV_API_PROXY = "http://127.0.0.1:$ApiPort"
 try {
   # Start Backend & Frontend directly inside this VS Code terminal (no new windows)
   if (Test-Path $ApiDir) {
-    [void](Start-LoggedProcess -Name "Backend" -Directory $ApiDir -FilePath $npmCmd.Source -Arguments "run dev")
+    [void](Start-LoggedProcess -Name "Backend" -Directory $ApiDir -FilePath $npmCmd.Source -Arguments "run dev" -Port $ApiPort)
   }
   if (Test-Path $FrontendDir) {
-    [void](Start-LoggedProcess -Name "Frontend" -Directory $FrontendDir -FilePath $npmCmd.Source -Arguments "exec -- vite --host 127.0.0.1 --port $FrontendPort --strictPort")
+    [void](Start-LoggedProcess -Name "Frontend" -Directory $FrontendDir -FilePath $npmCmd.Source -Arguments "exec -- vite --host 127.0.0.1 --port $FrontendPort --strictPort" -Port $FrontendPort)
   }
 
   # Required HelpBot service: auto-create .venv and install requirements if missing
@@ -373,7 +660,7 @@ try {
       }
       & $helpbotVenvPy -c "import fastapi, uvicorn" *> $null
       if ($LASTEXITCODE -eq 0) {
-        if (Start-LoggedProcess -Name "HelpBot" -Directory $HelpBotBackendDir -FilePath $helpbotVenvPy -Arguments "-m uvicorn app.main:app --host 127.0.0.1 --port $HelpBotPort") {
+        if (Start-LoggedProcess -Name "HelpBot" -Directory $HelpBotBackendDir -FilePath $helpbotVenvPy -Arguments "-m uvicorn app.main:app --host 127.0.0.1 --port $HelpBotPort" -Port $HelpBotPort) {
           $helpbotState = "STARTING on :$HelpBotPort"
           $helpbotOk = $true
         }
@@ -385,6 +672,21 @@ try {
   } else {
     Write-Host "[HelpBot] ERROR: Missing helpbot-service\backend\app\main.py." -ForegroundColor Red
     $helpbotState = "FAILED (missing main.py)"
+  }
+
+  # Initialize Git branch watcher state
+  $gitCmd = Get-Command git -ErrorAction SilentlyContinue
+  $gitExe = if ($gitCmd) { $gitCmd.Source } else { $null }
+  $lastGitState = $null
+  $gitWatchStatus = "DISABLED (-NoWatch)"
+  if (-not $NoWatch) {
+    $lastGitState = Get-GitState -GitExe $gitExe -RepoDir $RootDir
+    if ($lastGitState) {
+      $shortCommit = $lastGitState.Commit.Substring(0, [Math]::Min(7, $lastGitState.Commit.Length))
+      $gitWatchStatus = "ACTIVE ($($lastGitState.Branch) @ $shortCommit)"
+    } else {
+      $gitWatchStatus = "DISABLED (git repo not detected)"
+    }
   }
 
   # Print URLs and MySQL status immediately
@@ -400,6 +702,8 @@ try {
   Write-Host "  Backend Ready:      http://127.0.0.1:$ApiPort/api/ready" -ForegroundColor Gray
   $helpbotColor = if ($helpbotOk) { "Green" } else { "Red" }
   Write-Host "  HelpBot Bridge:     http://127.0.0.1:$ApiPort/helpbot  [$helpbotState]" -ForegroundColor $helpbotColor
+  $gitWatchColor = if ($lastGitState) { "Cyan" } else { "DarkGray" }
+  Write-Host "  Git Auto-Reload:    $gitWatchStatus" -ForegroundColor $gitWatchColor
   Write-Host "------------------------------------------------------------" -ForegroundColor DarkGray
   Write-Host "  Demo Login:         hod.admin / HodPass@2026" -ForegroundColor Cyan
   Write-Host "  Keep this terminal OPEN while using the app (Ctrl+C to stop)." -ForegroundColor Yellow
@@ -408,7 +712,8 @@ try {
 
   if ($NoWait -or $Processes.Count -eq 0) { exit 0 }
 
-  # Stream live logs in this single VS Code terminal until Ctrl+C
+  # Stream live logs and watch for Git branch/commit changes until Ctrl+C
+  $lastGitCheck = [DateTime]::UtcNow
   while ($true) {
     $alive = 0
     foreach ($entry in @($Processes)) {
@@ -422,6 +727,26 @@ try {
         Write-Warning "[$($entry.Name)] Exited (code $($entry.Process.ExitCode)). Other services remain running."
       }
     }
+
+    if ($lastGitState -and (([DateTime]::UtcNow - $lastGitCheck).TotalMilliseconds -ge 1500)) {
+      $lastGitCheck = [DateTime]::UtcNow
+      $currentGit = Get-GitState -GitExe $gitExe -RepoDir $RootDir
+      if ($currentGit -and (($currentGit.Branch -ne $lastGitState.Branch) -or ($currentGit.Commit -ne $lastGitState.Commit))) {
+        $prevGit = $lastGitState
+        $lastGitState = $currentGit
+        Invoke-SelectiveServiceUpdate `
+          -GitExe $gitExe `
+          -PreviousGit $prevGit `
+          -CurrentGit $currentGit `
+          -NpmExe $npmCmd.Source `
+          -HelpBotVenvPy $helpbotVenvPy `
+          -HelpBotReq $helpbotReq `
+          -MySqlConnected ([bool]$mysqlState.Connected) `
+          -SkipDbMigrate ([bool]$SkipMigrate.IsPresent)
+        continue
+      }
+    }
+
     if ($alive -eq 0) { break }
     Start-Sleep -Milliseconds 300
   }

@@ -1,5 +1,6 @@
 param(
   [switch]$Migrate,
+  [switch]$SkipMigrate,
   [switch]$NoWait
 )
 
@@ -9,6 +10,7 @@ $ApiDir = Join-Path $RootDir "campusdesk-api"
 $FrontendDir = Join-Path $RootDir "campusdesk-demo"
 $HelpBotDir = Join-Path $RootDir "helpbot-service"
 $HelpBotBackendDir = Join-Path $HelpBotDir "backend"
+$ComposeLocalFile = Join-Path $RootDir "infrastructure\docker-compose.local.yml"
 $LogDir = Join-Path $RootDir ".dev-logs"
 $PidDir = Join-Path $RootDir ".dev-pids"
 
@@ -28,6 +30,111 @@ function Test-CanBindPort {
   } finally {
     if ($listener) { try { $listener.Stop() } catch {} }
   }
+}
+
+# Pure .NET TCP connectivity check (used for MySQL readiness without extra tools)
+function Test-TcpPortOpen {
+  param(
+    [string]$TargetHost = "127.0.0.1",
+    [int]$Port = 3306,
+    [int]$TimeoutMs = 500
+  )
+  $client = $null
+  try {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    $iar = $client.BeginConnect($TargetHost, $Port, $null, $null)
+    if ($iar.AsyncWaitHandle.WaitOne($TimeoutMs, $false)) {
+      $client.EndConnect($iar)
+      return $true
+    }
+    return $false
+  } catch {
+    return $false
+  } finally {
+    if ($client) { try { $client.Close() } catch {} }
+  }
+}
+
+function Get-DatabaseTargetFromEnv {
+  param([string]$EnvPath)
+  $result = [pscustomobject]@{
+    Host = "127.0.0.1"
+    Port = 3306
+    Database = "campusdesk_dev"
+    RawUrl = ""
+  }
+  if (-not (Test-Path $EnvPath)) { return $result }
+  $lines = Get-Content $EnvPath -ErrorAction SilentlyContinue
+  foreach ($line in $lines) {
+    if ($line -match '^\s*DATABASE_URL\s*=\s*(.+)$') {
+      $val = $Matches[1].Trim().Trim('"').Trim("'")
+      $result.RawUrl = $val
+      try {
+        $uri = [System.Uri]$val
+        if ($uri.Host) { $result.Host = $uri.Host }
+        if ($uri.Port -gt 0) { $result.Port = $uri.Port }
+        $db = $uri.AbsolutePath.TrimStart('/')
+        if ($db) { $result.Database = $db }
+      } catch {}
+      break
+    }
+  }
+  return $result
+}
+
+function Ensure-LocalMySqlReady {
+  param([pscustomobject]$DbTarget)
+
+  $targetLabel = "$($DbTarget.Host):$($DbTarget.Port)/$($DbTarget.Database)"
+  if (Test-TcpPortOpen -TargetHost $DbTarget.Host -Port $DbTarget.Port -TimeoutMs 600) {
+    Write-Host "[MySQL] Connected -> $targetLabel" -ForegroundColor Green
+    return [pscustomobject]@{ Connected = $true; StatusText = "CONNECTED ($targetLabel)" }
+  }
+
+  Write-Host "[MySQL] Not listening on $targetLabel." -ForegroundColor Yellow
+
+  $isLocalHost = ($DbTarget.Host -eq "127.0.0.1" -or $DbTarget.Host -eq "localhost")
+  if ($isLocalHost -and (Test-Path $ComposeLocalFile)) {
+    $dockerCmd = Get-Command docker -ErrorAction SilentlyContinue
+    if ($dockerCmd) {
+      & $dockerCmd.Source info *> $null
+      if ($LASTEXITCODE -eq 0) {
+        Write-Host "[MySQL] Starting local MySQL container via Docker Compose..." -ForegroundColor Yellow
+        & $dockerCmd.Source compose -f $ComposeLocalFile up -d mysql
+        if ($LASTEXITCODE -eq 0) {
+          $maxWaitSeconds = 60
+          $elapsed = 0
+          while ($elapsed -lt $maxWaitSeconds) {
+            if (Test-TcpPortOpen -TargetHost $DbTarget.Host -Port $DbTarget.Port -TimeoutMs 600) {
+              Start-Sleep -Seconds 2
+              Write-Host "[MySQL] Ready -> $targetLabel (started in ${elapsed}s)" -ForegroundColor Green
+              return [pscustomobject]@{ Connected = $true; StatusText = "CONNECTED via Docker ($targetLabel)" }
+            }
+            if (($elapsed % 5) -eq 0) {
+              Write-Host "[MySQL] Waiting for MySQL to accept connections... (${elapsed}s/${maxWaitSeconds}s)" -ForegroundColor DarkGray
+            }
+            Start-Sleep -Seconds 1
+            $elapsed++
+          }
+          Write-Host "[MySQL] Timed out waiting for Docker MySQL on $targetLabel after ${maxWaitSeconds}s." -ForegroundColor Red
+        } else {
+          Write-Host "[MySQL] Failed to start Docker Compose MySQL service." -ForegroundColor Red
+        }
+      } else {
+        Write-Host "[MySQL] Docker daemon is not running (cannot auto-start MySQL container)." -ForegroundColor Red
+      }
+    } else {
+      Write-Host "[MySQL] Docker CLI not found in PATH (cannot auto-start MySQL container)." -ForegroundColor Yellow
+    }
+  }
+
+  Write-Host "------------------------------------------------------------" -ForegroundColor Red
+  Write-Host "[MySQL] CONNECTION FAILED -> $targetLabel" -ForegroundColor Red
+  Write-Host "[MySQL] Fix: Start Docker Desktop and re-run .\start-dev.ps1," -ForegroundColor Yellow
+  Write-Host "             OR start your local MySQL 8 service on $($DbTarget.Host):$($DbTarget.Port)," -ForegroundColor Yellow
+  Write-Host "             OR update DATABASE_URL in campusdesk-api\.env." -ForegroundColor Yellow
+  Write-Host "------------------------------------------------------------" -ForegroundColor Red
+  return [pscustomobject]@{ Connected = $false; StatusText = "DISCONNECTED ($targetLabel)" }
 }
 
 function Get-FreePortInstant {
@@ -158,21 +265,43 @@ if ((Test-Path $FrontendDir) -and -not (Test-Path (Join-Path $FrontendDir "node_
   Push-Location $FrontendDir; & $npmCmd.Source install; Pop-Location
 }
 
-# 5. Optional migrate/seed only when -Migrate is passed
-if ($Migrate -and (Test-Path $ApiDir)) {
-  Write-Host "[Database] Running Prisma migrate deploy and seed..." -ForegroundColor Yellow
+# 5. Verify MySQL is reachable (auto-starts Docker Compose MySQL if available)
+$dbTarget = Get-DatabaseTargetFromEnv -EnvPath $apiEnvPath
+$mysqlState = Ensure-LocalMySqlReady -DbTarget $dbTarget
+
+# 6. Auto-apply pending Prisma migrations and seed empty dev DB when MySQL is connected
+if ($mysqlState.Connected -and (Test-Path $ApiDir) -and (-not $SkipMigrate)) {
+  Write-Host "[Database] Checking Prisma migrations..." -ForegroundColor Yellow
   Push-Location $ApiDir
   & $npmCmd.Source exec -- prisma migrate deploy
-  if ($LASTEXITCODE -eq 0) { & $npmCmd.Source run seed }
+  if ($LASTEXITCODE -eq 0) {
+    $shouldSeed = $Migrate.IsPresent
+    if (-not $shouldSeed) {
+      $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+      if ($nodeCmd) {
+        $userCountOut = & $nodeCmd.Source -e "const { PrismaClient } = require('@prisma/client'); const p = new PrismaClient(); p.user.count().then((c) => { console.log(c); return p.`$disconnect(); }).catch(() => { console.log(-1); process.exit(0); });" 2>$null
+        $parsedCount = ($userCountOut | Select-Object -Last 1)
+        if ($parsedCount -match '^0$') {
+          Write-Host "[Database] Users table is empty -> running idempotent dev seed..." -ForegroundColor Yellow
+          $shouldSeed = $true
+        }
+      }
+    }
+    if ($shouldSeed) {
+      & $npmCmd.Source run seed
+    }
+  } else {
+    Write-Host "[Database] Prisma migrate deploy failed (exit $LASTEXITCODE). Check MySQL credentials/permissions in campusdesk-api\.env." -ForegroundColor Red
+  }
   Pop-Location
 }
 
-# 6. Instant port resolution (<10ms total): uses 4000/5173/8200 if free, else auto-picks free port
+# 7. Instant port resolution (<10ms total): uses 4000/5173/8200 if free, else auto-picks free port
 $ApiPort = Resolve-PortInstant -Name "Backend" -PreferredPort 4000
 $FrontendPort = Resolve-PortInstant -Name "Frontend" -PreferredPort 5173 -Reserved @($ApiPort)
 $HelpBotPort = Resolve-PortInstant -Name "HelpBot" -PreferredPort 8200 -Reserved @($ApiPort, $FrontendPort)
 
-# 7. Export matched ports to child processes so Frontend/Backend/CORS always align
+# 8. Export matched ports to child processes so Frontend/Backend/CORS always align
 $env:HOST = "127.0.0.1"
 $env:PORT = "$ApiPort"
 $env:CORS_ORIGINS = "http://127.0.0.1:$FrontendPort,http://localhost:$FrontendPort"
@@ -201,19 +330,22 @@ try {
     }
   }
 
-  # Print URLs immediately (<1 second)
+  # Print URLs and MySQL status immediately
+  $bannerColor = if ($mysqlState.Connected) { "Green" } else { "Yellow" }
+  $mysqlColor = if ($mysqlState.Connected) { "Green" } else { "Red" }
   Write-Host ""
-  Write-Host "============================================================" -ForegroundColor Green
-  Write-Host "  CampusDesk Local URLs (Single VS Code Terminal)" -ForegroundColor Green
-  Write-Host "============================================================" -ForegroundColor Green
+  Write-Host "============================================================" -ForegroundColor $bannerColor
+  Write-Host "  CampusDesk Local URLs (Single VS Code Terminal)" -ForegroundColor $bannerColor
+  Write-Host "============================================================" -ForegroundColor $bannerColor
+  Write-Host "  MySQL Database:     $($mysqlState.StatusText)" -ForegroundColor $mysqlColor
   Write-Host "  Frontend (React):   http://127.0.0.1:$FrontendPort" -ForegroundColor White
   Write-Host "  Backend (GraphQL):  http://127.0.0.1:$ApiPort/graphql" -ForegroundColor White
-  Write-Host "  Backend Health:     http://127.0.0.1:$ApiPort/api/health" -ForegroundColor Gray
+  Write-Host "  Backend Ready:      http://127.0.0.1:$ApiPort/api/ready" -ForegroundColor Gray
   Write-Host "  HelpBot Bridge:     http://127.0.0.1:$ApiPort/helpbot  [$helpbotState]" -ForegroundColor Gray
   Write-Host "------------------------------------------------------------" -ForegroundColor DarkGray
   Write-Host "  Demo Login:         hod.admin / HodPass@2026" -ForegroundColor Cyan
   Write-Host "  Keep this terminal OPEN while using the app (Ctrl+C to stop)." -ForegroundColor Yellow
-  Write-Host "============================================================" -ForegroundColor Green
+  Write-Host "============================================================" -ForegroundColor $bannerColor
   Write-Host ""
 
   if ($NoWait -or $Processes.Count -eq 0) { exit 0 }

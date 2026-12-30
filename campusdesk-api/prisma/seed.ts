@@ -4,6 +4,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { loadConfig } from "../src/config/env.js";
 import { hashPassword } from "../src/security/password.js";
@@ -294,7 +295,11 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
   return { superAdminId: superAdmin.id, hodId: hod.id, professorId: prof.id, studentId: stu.id };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isDirectExecution =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectExecution) {
   const config = loadConfig();
   if (config.isProduction && process.env.ALLOW_PROD_SEED !== "true") {
     console.error("Refusing to seed production database without ALLOW_PROD_SEED=true.");

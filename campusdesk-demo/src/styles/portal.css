@@ -2225,6 +2225,27 @@ form + .notice-box {
   max-width: 860px;
 }
 
+.change-password-card {
+  max-width: 860px;
+}
+
+.change-password-form {
+  display: grid;
+  gap: var(--erp-space-4);
+  max-width: 520px;
+}
+
+.change-password-help {
+  margin-top: 0;
+}
+
+.change-password-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--erp-space-3);
+  margin-top: var(--erp-space-1);
+}
+
 .settings-about-list {
   display: grid;
   gap: var(--erp-space-4);

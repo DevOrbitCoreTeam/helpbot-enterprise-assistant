@@ -22,6 +22,7 @@ import {
   uploadProfilePhoto,
 } from "../graphql/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { useUploadLimits } from "../hooks/useUploadLimits";
 import { ProfileSkeleton } from "../components/Skeletons";
 import { StudentIdCardModal } from "../components/StudentIdCardModal";
 import {
@@ -48,6 +49,8 @@ export const ProfilePage: React.FC = () => {
   });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { getLimitMb } = useUploadLimits();
+  const profilePhotoMaxMb = getLimitMb("profile_photo");
 
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -125,7 +128,7 @@ export const ProfilePage: React.FC = () => {
     setPhotoError("");
     setPhotoStatusMsg("");
 
-    const validationError = validateProfilePhotoFile(file);
+    const validationError = validateProfilePhotoFile(file, profilePhotoMaxMb);
     if (validationError) {
       setPhotoError(validationError);
       return;
@@ -314,6 +317,11 @@ export const ProfilePage: React.FC = () => {
                       </button>
                     )}
                   </div>
+                )}
+                {profile.isEditable && profilePhotoMaxMb !== null && (
+                  <span className="upload-limit-hint" data-testid="profile-photo-limit-hint">
+                    Maximum allowed file size: {profilePhotoMaxMb} MB
+                  </span>
                 )}
 
                 <p className="profile-photo-helper">

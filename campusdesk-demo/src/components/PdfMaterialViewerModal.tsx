@@ -17,6 +17,7 @@ import {
   fetchCourseMaterialBlobUrl,
 } from "../graphql/client";
 import { RECORD_MATERIAL_PAGE_PROGRESS_MUTATION } from "../graphql/operations";
+import { isRenderCancelledError, loadPdfDocument } from "../utils/pdfLoader";
 
 export interface ViewableMaterial {
   id: number;
@@ -53,6 +54,8 @@ export const PdfMaterialViewerModal: React.FC<PdfMaterialViewerModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pdfDocRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const renderTaskRef = useRef<any>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -95,28 +98,57 @@ export const PdfMaterialViewerModal: React.FC<PdfMaterialViewerModalProps> = ({
     [trackProgress, recordProgress, onProgressUpdated]
   );
 
-  // Render active PDF page to canvas using PDF.js
+  // Render active PDF page to canvas using PDF.js (cancels any in-flight render safely)
   const renderPdfPage = useCallback(
     async (pageNum: number, zoomScale: number, useFitWidth: boolean) => {
       const pdfDoc = pdfDocRef.current;
       const canvas = canvasRef.current;
       if (!pdfDoc || !canvas) return;
+
+      if (renderTaskRef.current && typeof renderTaskRef.current.cancel === "function") {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {
+          // ignore
+        }
+        renderTaskRef.current = null;
+      }
+
       try {
         const page = await pdfDoc.getPage(pageNum);
         const baseViewport = page.getViewport({ scale: 1 });
         let effectiveScale = zoomScale;
         if (useFitWidth && stageRef.current && baseViewport.width > 0) {
           const availableWidth = Math.max(260, stageRef.current.clientWidth - 48);
-          effectiveScale = Math.min(2.4, Math.max(0.5, availableWidth / baseViewport.width));
-          setScale(Number(effectiveScale.toFixed(2)));
+          effectiveScale = Number(
+            Math.min(2.4, Math.max(0.5, availableWidth / baseViewport.width)).toFixed(2)
+          );
+          if (Math.abs(effectiveScale - zoomScale) > 0.02) {
+            setScale(effectiveScale);
+          }
         }
         const viewport = page.getViewport({ scale: effectiveScale });
         const ctx = canvas.getContext("2d");
         if (!ctx) return;
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-        await page.render({ canvasContext: ctx, viewport }).promise;
-      } catch {
+
+        const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+        canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
+        canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
+        canvas.style.width = `${Math.max(1, Math.floor(viewport.width))}px`;
+        canvas.style.height = `${Math.max(1, Math.floor(viewport.height))}px`;
+
+        const renderTask = page.render({
+          canvasContext: ctx,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        });
+        renderTaskRef.current = renderTask;
+        await renderTask.promise;
+        if (renderTaskRef.current === renderTask) {
+          renderTaskRef.current = null;
+        }
+      } catch (err) {
+        if (isRenderCancelledError(err)) return;
         setError("Failed to render PDF page. You can still download the file.");
       }
     },
@@ -166,16 +198,13 @@ export const PdfMaterialViewerModal: React.FC<PdfMaterialViewerModalProps> = ({
         } else {
           const arrayBuffer = await fetchCourseMaterialArrayBuffer(material.id);
           if (cancelled) return;
-          const pdfjs = await import("pdfjs-dist");
-          if (pdfjs.GlobalWorkerOptions) {
-            pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-              "pdfjs-dist/build/pdf.worker.min.mjs",
-              import.meta.url
-            ).toString();
+          const pdfDoc = await loadPdfDocument(arrayBuffer);
+          if (cancelled) {
+            if (typeof pdfDoc?.destroy === "function") {
+              void pdfDoc.destroy();
+            }
+            return;
           }
-          const loadingTask = pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) });
-          const pdfDoc = await loadingTask.promise;
-          if (cancelled) return;
           pdfDocRef.current = pdfDoc;
           const numPages = Math.max(1, pdfDoc.numPages || material.totalPages || 1);
           const clampedStart = Math.min(initialPage, numPages);
@@ -200,6 +229,18 @@ export const PdfMaterialViewerModal: React.FC<PdfMaterialViewerModalProps> = ({
 
     return () => {
       cancelled = true;
+      if (renderTaskRef.current && typeof renderTaskRef.current.cancel === "function") {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {
+          // ignore
+        }
+        renderTaskRef.current = null;
+      }
+      if (pdfDocRef.current && typeof pdfDocRef.current.destroy === "function") {
+        void pdfDocRef.current.destroy();
+        pdfDocRef.current = null;
+      }
       if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

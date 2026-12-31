@@ -1,4 +1,5 @@
 import { useFeedbackToast, useToast } from "../context/ToastContext";
+import { useUploadLimits } from "../hooks/useUploadLimits";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -29,6 +30,8 @@ export const LibraryFormPage: React.FC = () => {
   const [updateBook] = useMutation(UPDATE_LIBRARY_BOOK_MUTATION);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const { getLimitMb, validateFileSize } = useUploadLimits();
+  const libraryMaxMb = getLimitMb("library_pdf");
   const [existingFileName, setExistingFileName] = useState<string>("");
   const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const [saving, setSaving] = useState(false);
@@ -83,6 +86,13 @@ export const LibraryFormPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
+    if (selectedFile) {
+      const check = validateFileSize(selectedFile, "library_pdf", "Library PDF");
+      if (!check.ok && check.errorMessage) {
+        setError(check.errorMessage);
+        return;
+      }
+    }
     setSaving(true);
     setError("");
     try {
@@ -186,8 +196,26 @@ export const LibraryFormPage: React.FC = () => {
                 accept="application/pdf,.pdf"
                 className="erp-input"
                 required={!isEdit}
-                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                onChange={(e) => {
+                  const picked = e.target.files?.[0] || null;
+                  if (picked) {
+                    const check = validateFileSize(picked, "library_pdf", "Library PDF");
+                    if (!check.ok && check.errorMessage) {
+                      setError(check.errorMessage);
+                      setSelectedFile(null);
+                      e.target.value = "";
+                      return;
+                    }
+                  }
+                  setError("");
+                  setSelectedFile(picked);
+                }}
               />
+              {libraryMaxMb !== null && (
+                <span className="upload-limit-hint" data-testid="library-pdf-limit-hint">
+                  Maximum allowed PDF size: {libraryMaxMb} MB
+                </span>
+              )}
               {isEdit && existingFileName && (
                 <div className="toolbar" style={{ marginTop: 6 }}>
                   <span className="lms-file-pill">

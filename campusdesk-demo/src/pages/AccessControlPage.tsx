@@ -1,9 +1,12 @@
 import { useFeedbackToast } from "../context/ToastContext";
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
+import { HardDrive } from "lucide-react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ManageFileSizesPanel } from "../components/ManageFileSizesPanel";
 import { TableSkeleton } from "../components/Skeletons";
 import { useAuth } from "../context/AuthContext";
+import { isSuperAdminSubject } from "../utils/permissions";
 import {
   ACCESS_CONTROL_MATRIX_QUERY,
   UPDATE_ACCESS_CONTROL_MATRIX_MUTATION,
@@ -58,7 +61,9 @@ function pairKey(userTypeId: number, permissionKey: string): string {
 }
 
 export const AccessControlPage: React.FC = () => {
-  const { refreshSession } = useAuth();
+  const { user, refreshSession } = useAuth();
+  const isSuperAdmin = isSuperAdminSubject(user);
+  const [showFileSizesModal, setShowFileSizesModal] = useState(false);
   const [search, setSearch] = useState("");
   const [moduleFilter, setModuleFilter] = useState("");
   const [draftState, setDraftState] = useState<Record<string, boolean>>({});
@@ -313,6 +318,17 @@ export const AccessControlPage: React.FC = () => {
                 </option>
               ))}
             </select>
+            {isSuperAdmin && (
+              <button
+                type="button"
+                className="btn fsize-launch-btn"
+                data-testid="manage-file-sizes-btn"
+                onClick={() => setShowFileSizesModal(true)}
+              >
+                <HardDrive size={15} aria-hidden="true" />
+                Manage File Sizes
+              </button>
+            )}
             <button
               type="button"
               className="btn"
@@ -490,6 +506,13 @@ export const AccessControlPage: React.FC = () => {
         }}
         onCancel={() => setPendingModuleDisable(null)}
       />
+
+      {isSuperAdmin && showFileSizesModal && (
+        <ManageFileSizesPanel
+          isModal
+          onClose={() => setShowFileSizesModal(false)}
+        />
+      )}
     </div>
   );
 };

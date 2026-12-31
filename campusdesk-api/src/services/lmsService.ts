@@ -14,6 +14,10 @@ import {
   validateAttachmentFile,
 } from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
+import {
+  getEffectiveUploadLimitMb,
+  resolveCourseMaterialUploadLimitKey,
+} from "./uploadLimitService.js";
 
 export type EffectiveHierarchyScope = "super_admin" | "hod" | "professor" | "student";
 
@@ -1025,12 +1029,14 @@ export async function uploadCourseMaterial(
     throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid material metadata.");
   }
 
+  const limitKey = resolveCourseMaterialUploadLimitKey(params.originalName);
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, limitKey);
   const validated = validateAttachmentFile({
     originalName: params.originalName,
     mimeType: params.mimeType,
     buffer: params.buffer,
     allowedExtensions: [".pdf", ".png", ".jpg", ".jpeg", ".webp"],
-    maxSizeMb: config.maxMaterialMb,
+    maxSizeMb,
     label: "Study material",
   });
   const materialKind: MaterialKind = validated.fileExtension === ".pdf" ? "pdf" : "image";
@@ -1160,12 +1166,14 @@ export async function replaceCourseMaterialFile(
   }
   await assertCourseAccess(prisma, user, existing.courseId, "manage");
 
+  const limitKey = resolveCourseMaterialUploadLimitKey(params.originalName);
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, limitKey);
   const validated = validateAttachmentFile({
     originalName: params.originalName,
     mimeType: params.mimeType,
     buffer: params.buffer,
     allowedExtensions: [".pdf", ".png", ".jpg", ".jpeg", ".webp"],
-    maxSizeMb: config.maxMaterialMb,
+    maxSizeMb,
     label: "Study material",
   });
   const materialKind: MaterialKind = validated.fileExtension === ".pdf" ? "pdf" : "image";
@@ -1432,12 +1440,13 @@ export async function uploadAssignmentHandoutPdf(
     throw new AppError("NOT_FOUND", "Assignment not found.");
   }
   await assertCourseAccess(prisma, user, activity.courseId, "manage");
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "assignment_handout_pdf");
   const validated = validateAttachmentFile({
     originalName: params.originalName,
     mimeType: params.mimeType,
     buffer: params.buffer,
     allowedExtensions: [".pdf"],
-    maxSizeMb: config.maxAssignmentPdfMb,
+    maxSizeMb,
     label: "Assignment handout PDF",
   });
   const storageKey = generateAttachmentStorageKey(`handout-a${activity.id}`, validated.fileExtension);
@@ -1577,12 +1586,13 @@ export async function submitAssignmentWithPdf(
   let storedName: string | undefined;
 
   if (params.file) {
+    const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "assignment_submission_pdf");
     validatedFile = validateAttachmentFile({
       originalName: params.file.originalName,
       mimeType: params.file.mimeType,
       buffer: params.file.buffer,
       allowedExtensions: [".pdf"],
-      maxSizeMb: config.maxAssignmentPdfMb,
+      maxSizeMb,
       label: "Submission PDF",
     });
     storedName = generateAttachmentStorageKey(`sub-a${activity.id}-u${student.id}`, validatedFile.fileExtension);

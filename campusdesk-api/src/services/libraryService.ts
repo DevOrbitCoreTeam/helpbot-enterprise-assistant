@@ -13,6 +13,7 @@ import {
   validateAttachmentFile,
 } from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
+import { getEffectiveUploadLimitMb } from "./uploadLimitService.js";
 
 const libraryUpdateSchema = z.object({
   title: z.string().trim().min(2).max(200).optional(),
@@ -82,11 +83,12 @@ export async function storeUploadedLibraryPdf(
   if (cleanTitle.length < 2) {
     throw new AppError("BAD_USER_INPUT", "Title must be at least 2 characters.");
   }
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "library_pdf");
   const validated = validateAttachmentFile({
     originalName: params.originalName,
     buffer: params.buffer,
     allowedExtensions: [".pdf"],
-    maxSizeMb: config.maxPdfMb,
+    maxSizeMb,
     label: "Library PDF",
   });
 
@@ -217,12 +219,13 @@ export async function replaceLibraryBookFile(
     throw new AppError("FORBIDDEN", "You can only replace files for materials you uploaded.");
   }
 
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "library_pdf");
   const validated = validateAttachmentFile({
     originalName: params.originalName,
     mimeType: params.mimeType,
     buffer: params.buffer,
     allowedExtensions: [".pdf"],
-    maxSizeMb: config.maxPdfMb,
+    maxSizeMb,
     label: "Library PDF",
   });
 

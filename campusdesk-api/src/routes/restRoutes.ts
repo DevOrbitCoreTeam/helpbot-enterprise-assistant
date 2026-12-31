@@ -4,12 +4,14 @@ import type { PrismaClient } from "@prisma/client";
 import type { AppConfig } from "../config/env.js";
 import { checkDatabaseConnection } from "../db/prisma.js";
 import { AppError } from "../security/errors.js";
-import { requireAnyPermission, requirePermission } from "../security/permissions.js";
+import { requireAnyPermission, requirePermission, requireSuperAdmin } from "../security/permissions.js";
 import { requireAuth, resolveUserFromRequest } from "../security/session.js";
 import * as libraryService from "../services/libraryService.js";
 import * as noticeService from "../services/noticeService.js";
 import * as lmsService from "../services/lmsService.js";
 import * as profileService from "../services/profileService.js";
+import * as uploadLimitService from "../services/uploadLimitService.js";
+import type { UploadLimitSettingKey } from "../services/uploadLimitService.js";
 
 function sendAttachmentBuffer(
   res: Response,
@@ -34,54 +36,54 @@ function sendAttachmentBuffer(
   res.status(200).send(params.buffer);
 }
 
-function withSingleFileUpload(
-  uploader: multer.Multer,
-  maxSizeMb: number,
+function withDynamicSingleFileUpload(
+  prisma: PrismaClient,
+  config: AppConfig,
+  settingKeys: UploadLimitSettingKey[],
   label: string
 ): RequestHandler {
-  return (req: Request, res: Response, next: NextFunction) => {
-    uploader.single("file")(req, res, (err: unknown) => {
-      if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
-        res.status(413).json({
-          error: `${label} exceeds maximum size of ${maxSizeMb} MB.`,
-          code: "PAYLOAD_TOO_LARGE",
-        });
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const maxSizeMb = await uploadLimitService.getMaxUploadLimitMbForKeys(
+        prisma,
+        config,
+        settingKeys
+      );
+      const uploader = multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: maxSizeMb * 1024 * 1024 },
+      });
+
+      uploader.single("file")(req, res, (err: unknown) => {
+        if (err && typeof err === "object" && "code" in err && err.code === "LIMIT_FILE_SIZE") {
+          res.status(413).json({
+            error: `${label} exceeds maximum allowed size of ${maxSizeMb} MB.`,
+            code: "PAYLOAD_TOO_LARGE",
+            maxSizeMb,
+          });
+          return;
+        }
+        if (err) {
+          res.status(400).json({
+            error: `Invalid ${label.toLowerCase()} upload request.`,
+            code: "BAD_USER_INPUT",
+          });
+          return;
+        }
+        next();
+      });
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
         return;
       }
-      if (err) {
-        res.status(400).json({
-          error: `Invalid ${label.toLowerCase()} upload request.`,
-          code: "BAD_USER_INPUT",
-        });
-        return;
-      }
-      next();
-    });
+      res.status(500).json({ error: `Failed to validate ${label.toLowerCase()} upload limit.` });
+    }
   };
 }
 
 export function createRestRouter(prisma: PrismaClient, config: AppConfig): Router {
   const router = Router();
-
-  const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: (config.maxPdfMb + 1) * 1024 * 1024 },
-  });
-
-  const profilePhotoUpload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: (config.maxProfilePhotoMb + 1) * 1024 * 1024 },
-  });
-
-  const materialUpload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: (config.maxMaterialMb + 1) * 1024 * 1024 },
-  });
-
-  const assignmentPdfUpload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: (config.maxAssignmentPdfMb + 1) * 1024 * 1024 },
-  });
 
   router.get("/health", (_req: Request, res: Response) => {
     res.json({
@@ -130,7 +132,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/library/upload",
-    withSingleFileUpload(upload, config.maxPdfMb, "Library PDF"),
+    withDynamicSingleFileUpload(prisma, config, ["library_pdf"], "Library PDF"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -191,12 +193,12 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.put(
     "/library/:bookId/file",
-    withSingleFileUpload(upload, config.maxPdfMb, "Library PDF"),
+    withDynamicSingleFileUpload(prisma, config, ["library_pdf"], "Library PDF"),
     handleReplaceLibraryBookFile
   );
   router.post(
     "/library/:bookId/file",
-    withSingleFileUpload(upload, config.maxPdfMb, "Library PDF"),
+    withDynamicSingleFileUpload(prisma, config, ["library_pdf"], "Library PDF"),
     handleReplaceLibraryBookFile
   );
 
@@ -232,7 +234,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/notices/:noticeId/attachment",
-    withSingleFileUpload(upload, config.maxPdfMb, "Notice attachment"),
+    withDynamicSingleFileUpload(prisma, config, ["notice_pdf", "notice_image", "notice_document"], "Notice attachment"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -316,7 +318,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/courses/:courseId/materials",
-    withSingleFileUpload(materialUpload, config.maxMaterialMb, "Study material"),
+    withDynamicSingleFileUpload(prisma, config, ["course_material_pdf", "course_material_image"], "Study material"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -387,12 +389,12 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.put(
     "/courses/materials/:materialId/file",
-    withSingleFileUpload(materialUpload, config.maxMaterialMb, "Study material"),
+    withDynamicSingleFileUpload(prisma, config, ["course_material_pdf", "course_material_image"], "Study material"),
     handleReplaceCourseMaterialFile
   );
   router.post(
     "/courses/materials/:materialId/file",
-    withSingleFileUpload(materialUpload, config.maxMaterialMb, "Study material"),
+    withDynamicSingleFileUpload(prisma, config, ["course_material_pdf", "course_material_image"], "Study material"),
     handleReplaceCourseMaterialFile
   );
 
@@ -429,7 +431,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/assignments/:activityId/handout",
-    withSingleFileUpload(assignmentPdfUpload, config.maxAssignmentPdfMb, "Assignment PDF"),
+    withDynamicSingleFileUpload(prisma, config, ["assignment_handout_pdf"], "Assignment handout PDF"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -510,7 +512,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/assignments/:activityId/submit",
-    withSingleFileUpload(assignmentPdfUpload, config.maxAssignmentPdfMb, "Submission PDF"),
+    withDynamicSingleFileUpload(prisma, config, ["assignment_submission_pdf"], "Submission PDF"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -611,7 +613,7 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
 
   router.post(
     "/profile/photo",
-    withSingleFileUpload(profilePhotoUpload, config.maxProfilePhotoMb, "Profile photo"),
+    withDynamicSingleFileUpload(prisma, config, ["profile_photo"], "Profile photo"),
     async (req: Request, res: Response) => {
       try {
         const user = await resolveUserFromRequest(req, prisma, config);
@@ -676,6 +678,81 @@ export function createRestRouter(prisma: PrismaClient, config: AppConfig): Route
         return;
       }
       res.status(500).json({ error: "Failed to load profile photo." });
+    }
+  });
+
+
+  /* ==========================================================================
+     Centralized File Upload Size Management Endpoints
+     ========================================================================== */
+
+  router.get("/upload-limits", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      requireAuth(user);
+      const limits = await uploadLimitService.listEffectiveUploadLimits(prisma, config);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({
+        minSizeMb: uploadLimitService.MIN_UPLOAD_SIZE_MB,
+        maxSizeMb: uploadLimitService.MAX_UPLOAD_SIZE_MB,
+        limits,
+      });
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to load upload size limits." });
+    }
+  });
+
+  router.get("/access-control/upload-limits", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const superAdmin = requireSuperAdmin(user);
+      const settings = await uploadLimitService.listAdminUploadLimitSettings(
+        prisma,
+        config,
+        superAdmin
+      );
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({
+        minSizeMb: uploadLimitService.MIN_UPLOAD_SIZE_MB,
+        maxSizeMb: uploadLimitService.MAX_UPLOAD_SIZE_MB,
+        settings,
+      });
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to load file size management settings." });
+    }
+  });
+
+  router.put("/access-control/upload-limits", async (req: Request, res: Response) => {
+    try {
+      const user = await resolveUserFromRequest(req, prisma, config);
+      const superAdmin = requireSuperAdmin(user);
+      const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
+      const settings = await uploadLimitService.updateUploadLimitSettings(
+        prisma,
+        config,
+        superAdmin,
+        updates
+      );
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({
+        minSizeMb: uploadLimitService.MIN_UPLOAD_SIZE_MB,
+        maxSizeMb: uploadLimitService.MAX_UPLOAD_SIZE_MB,
+        settings,
+      });
+    } catch (err) {
+      if (err instanceof AppError) {
+        res.status(err.httpStatus).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(500).json({ error: "Failed to save file size settings." });
     }
   });
 

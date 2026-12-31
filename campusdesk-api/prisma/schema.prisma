@@ -200,6 +200,7 @@ model User {
   materialPageReads         CourseMaterialPageRead[] @relation("StudentMaterialPageReads")
   createdNotices            Notice[]                 @relation("NoticeCreator")
   uploadedAttachments       Attachment[]             @relation("AttachmentUploader")
+  updatedUploadLimits       UploadLimitSetting[]     @relation("UploadLimitUpdater")
   auditLogs                 AuditLog[]               @relation("AuditActor")
 
   @@index([role], map: "idx_users_role")
@@ -666,4 +667,26 @@ model Attachment {
   @@index([module, recordId], map: "idx_attachments_module_record")
   @@index([uploadedBy], map: "idx_attachments_uploader")
   @@map("attachments")
+}
+
+model UploadLimitSetting {
+  id                 Int      @id @default(autoincrement())
+  settingKey         String   @unique @map("setting_key") @db.VarChar(80)
+  uploadLocation     String   @map("upload_location") @db.VarChar(160)
+  module             String   @db.VarChar(60)
+  fileCategory       String   @map("file_category") @db.VarChar(40)
+  fileTypeLabel      String   @map("file_type_label") @db.VarChar(60)
+  acceptedExtensions String   @map("accepted_extensions") @db.VarChar(200)
+  maxSizeMb          Int      @map("max_size_mb")
+  isActive           Boolean  @default(true) @map("is_active")
+  displayOrder       Int      @default(0) @map("display_order")
+  updatedBy          Int?     @map("updated_by")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  updater User? @relation("UploadLimitUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([fileCategory, displayOrder], map: "idx_upload_limits_category_order")
+  @@index([updatedBy], map: "idx_upload_limits_updater")
+  @@map("upload_limit_settings")
 }

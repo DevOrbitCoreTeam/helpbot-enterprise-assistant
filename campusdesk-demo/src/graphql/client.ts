@@ -258,6 +258,11 @@ export async function fetchCourseMaterialArrayBuffer(materialId: number): Promis
     const payload = await res.json().catch(() => ({ error: "Could not load study material." }));
     throw new Error(payload.error || "Could not load study material.");
   }
+  const contentType = (res.headers.get("Content-Type") || "").toLowerCase();
+  if (contentType.includes("application/json") || contentType.includes("text/html")) {
+    const payload = await res.json().catch(() => null);
+    throw new Error(payload?.error || "Server returned an invalid response instead of the study material file.");
+  }
   return res.arrayBuffer();
 }
 
@@ -514,6 +519,11 @@ async function fetchProtectedAttachment(
     throw new Error(payload.error || fallbackError);
   }
   const mimeType = res.headers.get("Content-Type") || "application/octet-stream";
+  const lowerMime = mimeType.toLowerCase();
+  if (lowerMime.includes("application/json") || lowerMime.includes("text/html")) {
+    const payload = await res.json().catch(() => null);
+    throw new Error(payload?.error || fallbackError);
+  }
   const fileName = parseContentDispositionFileName(res.headers.get("Content-Disposition"));
   const buffer = await res.arrayBuffer();
   return { buffer, mimeType, fileName };
@@ -545,4 +555,101 @@ export async function fetchSubmissionPdfBuffer(submissionId: number): Promise<Fe
     `/submissions/${submissionId}/file`,
     "Could not load student submission PDF."
   );
+}
+
+/* ==========================================================================
+   Centralized File Upload Size Management API Helpers
+   ========================================================================== */
+
+export type UploadFileCategory = "pdf" | "image" | "other_documents";
+
+export type UploadLimitSettingKey =
+  | "library_pdf"
+  | "notice_pdf"
+  | "course_material_pdf"
+  | "assignment_handout_pdf"
+  | "assignment_submission_pdf"
+  | "profile_photo"
+  | "course_material_image"
+  | "notice_image"
+  | "notice_document";
+
+export interface EffectiveUploadLimit {
+  settingKey: UploadLimitSettingKey;
+  uploadLocation: string;
+  module: string;
+  fileCategory: UploadFileCategory;
+  fileTypeLabel: string;
+  acceptedExtensions: string;
+  maxSizeMb: number;
+  isActive: boolean;
+  displayOrder: number;
+}
+
+export interface AdminUploadLimitSetting extends EffectiveUploadLimit {
+  id: number;
+  updatedBy: number | null;
+  updatedByName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchEffectiveUploadLimits(): Promise<{
+  minSizeMb: number;
+  maxSizeMb: number;
+  limits: EffectiveUploadLimit[];
+}> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/upload-limits`, {
+    method: "GET",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to load upload size limits." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to load upload size limits.");
+  }
+  return payload;
+}
+
+export async function fetchAdminUploadLimits(): Promise<{
+  minSizeMb: number;
+  maxSizeMb: number;
+  settings: AdminUploadLimitSetting[];
+}> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/access-control/upload-limits`, {
+    method: "GET",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to load file size settings." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to load file size settings.");
+  }
+  return payload;
+}
+
+export async function updateAdminUploadLimits(
+  updates: Array<{ settingKey: UploadLimitSettingKey; maxSizeMb: number }>
+): Promise<{
+  minSizeMb: number;
+  maxSizeMb: number;
+  settings: AdminUploadLimitSetting[];
+}> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/access-control/upload-limits`, {
+    method: "PUT",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ updates }),
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to save file size settings." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to save file size settings.");
+  }
+  return payload;
 }

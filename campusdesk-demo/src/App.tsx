@@ -8,6 +8,7 @@ import { ToastProvider } from "./context/ToastContext";
 import { Layout } from "./components/Layout";
 import { AppShellSkeleton, LoginSkeleton } from "./components/Skeletons";
 import { AccessControlPage } from "./pages/AccessControlPage";
+import { ManageFileSizesPanel } from "./components/ManageFileSizesPanel";
 import { AccessDeniedPage } from "./pages/AccessDeniedPage";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -133,6 +134,14 @@ export const AppRoutes: React.FC = () => (
         element={
           <RequirePermission permission="access_control.manage" superAdminOnly>
             <AccessControlPage />
+          </RequirePermission>
+        }
+      />
+      <Route
+        path="/access-control/file-sizes"
+        element={
+          <RequirePermission permission="access_control.manage" superAdminOnly>
+            <ManageFileSizesPanel />
           </RequirePermission>
         }
       />

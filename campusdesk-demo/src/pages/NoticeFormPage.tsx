@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@apollo/client";
 import { Eye, FileText, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
+import { resolveNoticeLimitKeyForFile, useUploadLimits } from "../hooks/useUploadLimits";
 import {
   apolloClient,
   deleteNoticeAttachment,
@@ -65,6 +66,10 @@ export const NoticeFormPage: React.FC = () => {
   const [expiresAt, setExpiresAt] = useState("");
   const [isPinned, setIsPinned] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const { getLimitMb, validateFileSize } = useUploadLimits();
+  const noticePdfMaxMb = getLimitMb("notice_pdf");
+  const noticeImgMaxMb = getLimitMb("notice_image");
+  const noticeDocMaxMb = getLimitMb("notice_document");
   const [existingAttachment, setExistingAttachment] = useState<string | null>(null);
   const [existingAttachmentMime, setExistingAttachmentMime] = useState<string | null>(null);
   const [existingAttachmentBytes, setExistingAttachmentBytes] = useState<number | null>(null);
@@ -407,9 +412,30 @@ export const NoticeFormPage: React.FC = () => {
                 id="notice-attachment"
                 type="file"
                 className="erp-input"
-                accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg"
-                onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
+                accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.webp"
+                onChange={(e) => {
+                  const picked = e.target.files?.[0] || null;
+                  if (picked) {
+                    const key = resolveNoticeLimitKeyForFile(picked.name);
+                    const check = validateFileSize(picked, key, "Notice attachment");
+                    if (!check.ok && check.errorMessage) {
+                      setFormError(check.errorMessage);
+                      setAttachmentFile(null);
+                      e.target.value = "";
+                      return;
+                    }
+                  }
+                  setFormError(null);
+                  setAttachmentFile(picked);
+                }}
               />
+              {noticePdfMaxMb !== null && noticeImgMaxMb !== null && noticeDocMaxMb !== null && (
+                <span className="upload-limit-hint" data-testid="notice-attachment-limit-hint">
+                  {noticePdfMaxMb === noticeImgMaxMb && noticePdfMaxMb === noticeDocMaxMb
+                    ? `Maximum allowed file size: ${noticePdfMaxMb} MB`
+                    : `Maximum allowed size: PDF ${noticePdfMaxMb} MB · Images ${noticeImgMaxMb} MB · Documents ${noticeDocMaxMb} MB`}
+                </span>
+              )}
               {existingAttachment && (
                 <div className="toolbar" style={{ marginTop: 6, flexWrap: "wrap", gap: 6 }}>
                   <span className="notice-attachment-pill" title={existingAttachment}>

@@ -9,6 +9,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { loadConfig } from "../src/config/env.js";
 import { hashPassword } from "../src/security/password.js";
 import { ensurePermissionsInitialized } from "../src/services/accessControlService.js";
+import { ensureDefaultUploadLimitSettings } from "../src/services/uploadLimitService.js";
 
 const SAMPLE_PDF_BYTES = await fs.readFile(path.resolve("data/library_pdfs/Algorithms_Reference_Guide.pdf"));
 
@@ -17,6 +18,7 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
 
   // 0. Ensure built-in user types and full permission catalog exist idempotently
   await ensurePermissionsInitialized(prisma);
+  await ensureDefaultUploadLimitSettings(prisma, loadConfig());
 
   const superAdminPw = process.env.SEED_SUPERADMIN_PASSWORD || "SuperAdminPass@2026";
   const hodPw = process.env.SEED_HOD_PASSWORD || "HodPass@2026";

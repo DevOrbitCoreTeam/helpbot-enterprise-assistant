@@ -14,6 +14,7 @@ import {
   validateAttachmentFile,
 } from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
+import { getEffectiveUploadLimitMb, resolveNoticeUploadLimitKey } from "./uploadLimitService.js";
 
 export const NOTICE_CATEGORIES = [
   "Examination Updates",
@@ -619,12 +620,14 @@ export async function storeNoticeAttachment(
     throw new AppError("FORBIDDEN", "You do not have permission to upload attachments for this notice.");
   }
 
+  const limitKey = resolveNoticeUploadLimitKey(params.originalName);
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, limitKey);
   const validated = validateAttachmentFile({
     originalName: params.originalName,
     mimeType: params.mimeType,
     buffer: params.buffer,
     allowedExtensions: NOTICE_ALLOWED_EXTENSIONS,
-    maxSizeMb: config.maxPdfMb,
+    maxSizeMb,
     label: "Notice attachment",
   });
 

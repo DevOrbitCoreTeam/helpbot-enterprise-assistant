@@ -1,4 +1,8 @@
 import { useFeedbackToast } from "../context/ToastContext";
+import {
+  resolveCourseMaterialLimitKeyForFile,
+  useUploadLimits,
+} from "../hooks/useUploadLimits";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -181,6 +185,11 @@ export const CourseDetailPage: React.FC = () => {
   const [matDescription, setMatDescription] = useState("");
   const [matPublished, setMatPublished] = useState(true);
   const [matFile, setMatFile] = useState<File | null>(null);
+  const { getLimitMb, validateFileSize } = useUploadLimits();
+  const matPdfMaxMb = getLimitMb("course_material_pdf");
+  const matImgMaxMb = getLimitMb("course_material_image");
+  const handoutMaxMb = getLimitMb("assignment_handout_pdf");
+  const submissionMaxMb = getLimitMb("assignment_submission_pdf");
   const [matUploading, setMatUploading] = useState(false);
   const [viewingMaterial, setViewingMaterial] = useState<ViewableMaterial | null>(null);
   const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
@@ -777,9 +786,30 @@ export const CourseDetailPage: React.FC = () => {
                           type="file"
                           className="erp-input"
                           accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                          onChange={(e) => setMatFile(e.target.files?.[0] ?? null)}
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] ?? null;
+                            if (picked) {
+                              const key = resolveCourseMaterialLimitKeyForFile(picked.name);
+                              const check = validateFileSize(picked, key, "Study material");
+                              if (!check.ok && check.errorMessage) {
+                                setError(check.errorMessage);
+                                setMatFile(null);
+                                e.target.value = "";
+                                return;
+                              }
+                            }
+                            setError("");
+                            setMatFile(picked);
+                          }}
                           required
                         />
+                        {matPdfMaxMb !== null && matImgMaxMb !== null && (
+                          <span className="upload-limit-hint" data-testid="course-material-limit-hint">
+                            {matPdfMaxMb === matImgMaxMb
+                              ? `Maximum allowed file size: ${matPdfMaxMb} MB`
+                              : `Maximum allowed size: PDF ${matPdfMaxMb} MB · Images ${matImgMaxMb} MB`}
+                          </span>
+                        )}
                       </label>
                     </div>
                     <div className="erp-form-actions">
@@ -923,8 +953,29 @@ export const CourseDetailPage: React.FC = () => {
                                   type="file"
                                   className="erp-input"
                                   accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                                  onChange={(e) => setEditMatFile(e.target.files?.[0] ?? null)}
+                                  onChange={(e) => {
+                                    const picked = e.target.files?.[0] ?? null;
+                                    if (picked) {
+                                      const key = resolveCourseMaterialLimitKeyForFile(picked.name);
+                                      const check = validateFileSize(picked, key, "Study material");
+                                      if (!check.ok && check.errorMessage) {
+                                        setError(check.errorMessage);
+                                        setEditMatFile(null);
+                                        e.target.value = "";
+                                        return;
+                                      }
+                                    }
+                                    setError("");
+                                    setEditMatFile(picked);
+                                  }}
                                 />
+                                {matPdfMaxMb !== null && matImgMaxMb !== null && (
+                                  <span className="upload-limit-hint">
+                                    {matPdfMaxMb === matImgMaxMb
+                                      ? `Maximum allowed file size: ${matPdfMaxMb} MB`
+                                      : `Maximum allowed size: PDF ${matPdfMaxMb} MB · Images ${matImgMaxMb} MB`}
+                                  </span>
+                                )}
                               </label>
                             </div>
                             <div className="erp-form-actions">
@@ -1037,8 +1088,26 @@ export const CourseDetailPage: React.FC = () => {
                           type="file"
                           accept=".pdf,application/pdf"
                           className="erp-input"
-                          onChange={(e) => setNewActHandoutFile(e.target.files?.[0] ?? null)}
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] ?? null;
+                            if (picked) {
+                              const check = validateFileSize(picked, "assignment_handout_pdf", "Assignment handout PDF");
+                              if (!check.ok && check.errorMessage) {
+                                setError(check.errorMessage);
+                                setNewActHandoutFile(null);
+                                e.target.value = "";
+                                return;
+                              }
+                            }
+                            setError("");
+                            setNewActHandoutFile(picked);
+                          }}
                         />
+                        {handoutMaxMb !== null && (
+                          <span className="upload-limit-hint" data-testid="assignment-handout-limit-hint">
+                            Maximum allowed PDF size: {handoutMaxMb} MB
+                          </span>
+                        )}
                       </label>
                       <label className="erp-field full-span">
                         <span className="erp-field-label">
@@ -1143,6 +1212,13 @@ export const CourseDetailPage: React.FC = () => {
                                 onChange={(e) => {
                                   const file = e.target.files?.[0] ?? null;
                                   e.target.value = "";
+                                  if (file) {
+                                    const check = validateFileSize(file, "assignment_handout_pdf", "Assignment handout PDF");
+                                    if (!check.ok && check.errorMessage) {
+                                      setError(check.errorMessage);
+                                      return;
+                                    }
+                                  }
                                   void handleReplaceHandoutFile(act.id, file);
                                 }}
                               />
@@ -1246,13 +1322,32 @@ export const CourseDetailPage: React.FC = () => {
                                 type="file"
                                 accept=".pdf,application/pdf"
                                 className="erp-input"
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const picked = e.target.files?.[0] ?? null;
+                                  if (picked) {
+                                    const check = validateFileSize(picked, "assignment_submission_pdf", "Submission PDF");
+                                    if (!check.ok && check.errorMessage) {
+                                      setError(check.errorMessage);
+                                      e.target.value = "";
+                                      setSubmissionFiles((prev) => ({
+                                        ...prev,
+                                        [act.id]: null,
+                                      }));
+                                      return;
+                                    }
+                                  }
+                                  setError("");
                                   setSubmissionFiles((prev) => ({
                                     ...prev,
-                                    [act.id]: e.target.files?.[0] ?? null,
-                                  }))
-                                }
+                                    [act.id]: picked,
+                                  }));
+                                }}
                               />
+                              {submissionMaxMb !== null && (
+                                <span className="upload-limit-hint" data-testid="assignment-submission-limit-hint">
+                                  Maximum allowed PDF size: {submissionMaxMb} MB
+                                </span>
+                              )}
                             </label>
                             <label className="erp-field full-span">
                               <span className="erp-field-label">

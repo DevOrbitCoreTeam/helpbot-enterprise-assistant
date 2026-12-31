@@ -14,6 +14,7 @@ import {
   validateAttachmentFile,
 } from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
+import { getEffectiveUploadLimitMb } from "./uploadLimitService.js";
 
 const studentUpdateSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
@@ -565,12 +566,13 @@ export async function uploadMyProfilePhoto(
     );
   }
 
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "profile_photo");
   const validated = validateAttachmentFile({
     originalName: params.originalName,
     mimeType: params.mimeType,
     buffer: params.buffer,
     allowedExtensions: [".jpg", ".jpeg", ".png"],
-    maxSizeMb: config.maxProfilePhotoMb,
+    maxSizeMb,
     label: "Profile photo",
   });
 

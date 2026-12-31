@@ -76,7 +76,10 @@ export function calculateProfileCompletion(profile: ProfileLike): ProfileComplet
   return { percent, completedCount, totalCount, helperText };
 }
 
-export function validateProfilePhotoFile(file: File): string | null {
+export function validateProfilePhotoFile(
+  file: File,
+  maxSizeMb?: number | null
+): string | null {
   const allowedMimes = new Set(["image/jpeg", "image/jpg", "image/png"]);
   const lowerName = (file.name || "").toLowerCase();
   const hasValidExt =
@@ -88,7 +91,14 @@ export function validateProfilePhotoFile(file: File): string | null {
   if (file.size <= 0) {
     return "Selected image file is empty.";
   }
-  if (file.size > MAX_PROFILE_PHOTO_BYTES) {
+  const effectiveMb =
+    typeof maxSizeMb === "number" && Number.isFinite(maxSizeMb) && maxSizeMb > 0
+      ? maxSizeMb
+      : null;
+  if (effectiveMb !== null && file.size > effectiveMb * 1024 * 1024) {
+    return `Profile photo exceeds the maximum allowed size of ${effectiveMb} MB.`;
+  }
+  if (effectiveMb === null && file.size > MAX_PROFILE_PHOTO_BYTES) {
     return "Image exceeds the 5 MB maximum file size limit.";
   }
   return null;

@@ -562,7 +562,7 @@ if (Test-Path $ApiDir) {
     $nodeCmdCheck = Get-Command node -ErrorAction SilentlyContinue
     if ($nodeCmdCheck) {
       Push-Location $ApiDir
-      & $nodeCmdCheck.Source -e "const { PrismaClient } = require('@prisma/client'); const p = new PrismaClient(); if (!p.attachment) process.exit(1);" *> $null
+      & $nodeCmdCheck.Source -e "const { PrismaClient } = require('@prisma/client'); const p = new PrismaClient(); if (!p.attachment || !p.uploadLimitSetting) process.exit(1);" *> $null
       if ($LASTEXITCODE -ne 0) { $prismaNeedsGenerate = $true }
       Pop-Location
     }

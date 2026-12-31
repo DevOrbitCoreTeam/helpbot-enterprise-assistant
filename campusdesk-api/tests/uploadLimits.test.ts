@@ -109,6 +109,6 @@ describe("UploadLimitService — Permissions, Validation & Boundary Checks", () 
         maxSizeMb: 1,
         label: "Library PDF",
       })
-    ).toThrow(/exceeds maximum allowed size of 1 MB/i);
+    ).toThrow(/exceeds maximum size of 1 MB/i);
   });
 });

@@ -2239,6 +2239,17 @@ form + .notice-box {
   margin-top: 0;
 }
 
+.change-password-field-error {
+  color: var(--erp-danger-text);
+  font-size: var(--erp-text-xs);
+  line-height: 1.4;
+}
+
+.change-password-form .erp-input[aria-invalid="true"] {
+  border-color: var(--erp-danger-dot);
+  box-shadow: 0 0 0 1px var(--erp-danger-dot);
+}
+
 .change-password-actions {
   display: flex;
   flex-wrap: wrap;

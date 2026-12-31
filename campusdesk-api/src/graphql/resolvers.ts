@@ -325,6 +325,20 @@ export const resolvers = {
       return { loggedOut: true };
     },
 
+    changeMyPassword: async (
+      _: unknown,
+      args: { currentPassword: string; newPassword: string },
+      ctx: GraphQLContext
+    ) => {
+      const actor = requireAuth(ctx.user);
+      const result = await userService.changeMyPassword(ctx.prisma, actor, {
+        currentPassword: args.currentPassword,
+        newPassword: args.newPassword,
+      });
+      clearSessionCookie(ctx.res, ctx.config);
+      return result;
+    },
+
     createDepartment: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
       const actor = requireSuperAdmin(ctx.user);
       return departmentService.createDepartment(ctx.prisma, actor, args.input);

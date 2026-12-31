@@ -143,6 +143,11 @@ export const typeDefs = `#graphql
     userId: Int!
   }
 
+  type ChangePasswordPayload {
+    changed: Boolean!
+    userId: Int!
+  }
+
   type NotificationItem {
     id: String!
     severity: String!
@@ -1209,6 +1214,7 @@ export const typeDefs = `#graphql
     createUser(input: UserCreateInput!): UserRecord!
     updateUser(id: Int!, input: UserUpdateInput!): UserRecord!
     resetUserPassword(id: Int!, newPassword: String!): ResetPasswordPayload!
+    changeMyPassword(currentPassword: String!, newPassword: String!): ChangePasswordPayload!
     deleteUser(id: Int!): DeletePayload!
 
     updateMyProfile(input: ProfileUpdateInput!): MyProfile!

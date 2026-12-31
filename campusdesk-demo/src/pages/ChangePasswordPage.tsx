@@ -1,11 +1,22 @@
+import { useMutation } from "@apollo/client";
 import React, { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { CHANGE_MY_PASSWORD_MUTATION } from "../graphql/operations";
 
 type ValidationErrors = Partial<
   Record<"currentPassword" | "newPassword" | "confirmPassword", string>
 >;
 
 export const ChangePasswordPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { logout } = useAuth();
+  const toast = useToast();
+  const [changeMyPassword] = useMutation<{
+    changeMyPassword: { changed: boolean; userId: number };
+  }>(CHANGE_MY_PASSWORD_MUTATION);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -13,12 +24,15 @@ export const ChangePasswordPage: React.FC = () => {
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [errors, setErrors] = useState<ValidationErrors>({});
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const clearForm = () => {
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
     setErrors({});
+    setSubmitError("");
   };
 
   const clearError = (field: keyof ValidationErrors) => {
@@ -32,6 +46,7 @@ export const ChangePasswordPage: React.FC = () => {
 
   const validateForm = (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     const nextErrors: ValidationErrors = {};
 
     if (!currentPassword) {
@@ -53,6 +68,43 @@ export const ChangePasswordPage: React.FC = () => {
     }
 
     setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    void submitPasswordChange();
+  };
+
+  const submitPasswordChange = async () => {
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const { data } = await changeMyPassword({
+        variables: {
+          currentPassword,
+          newPassword,
+        },
+      });
+      if (!data?.changeMyPassword.changed) {
+        throw new Error("Password update did not complete. Please try again.");
+      }
+
+      clearForm();
+      toast.success("Password updated successfully. Please sign in again.");
+      await logout();
+      navigate("/login", { replace: true });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not update your password. Please try again.";
+      if (/current password/i.test(message)) {
+        setErrors((current) => ({
+          ...current,
+          currentPassword: "Current password is incorrect.",
+        }));
+      } else {
+        setSubmitError(message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -63,6 +115,12 @@ export const ChangePasswordPage: React.FC = () => {
           <p className="card-subtitle">Update your password to keep your account secure.</p>
         </div>
       </div>
+
+      {submitError && (
+        <div className="notice-box danger change-password-submit-error" role="alert">
+          {submitError}
+        </div>
+      )}
 
       <form className="change-password-form" onSubmit={validateForm} noValidate>
         <label className="erp-field" htmlFor="current-password">
@@ -174,8 +232,12 @@ export const ChangePasswordPage: React.FC = () => {
         </label>
 
         <div className="change-password-actions">
-          <button type="submit" className="btn btn-primary">Update Password</button>
-          <button type="button" className="btn" onClick={clearForm}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? "Updating..." : "Update Password"}
+          </button>
+          <button type="button" className="btn" disabled={submitting} onClick={clearForm}>
+            Cancel
+          </button>
         </div>
       </form>
     </section>

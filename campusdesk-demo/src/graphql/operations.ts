@@ -56,6 +56,18 @@ export const LOGOUT_MUTATION = gql`
   }
 `;
 
+export const CHANGE_MY_PASSWORD_MUTATION = gql`
+  mutation ChangeMyPassword($currentPassword: String!, $newPassword: String!) {
+    changeMyPassword(
+      currentPassword: $currentPassword
+      newPassword: $newPassword
+    ) {
+      changed
+      userId
+    }
+  }
+`;
+
 export const DEPARTMENTS_QUERY = gql`
   query Departments {
     departments {

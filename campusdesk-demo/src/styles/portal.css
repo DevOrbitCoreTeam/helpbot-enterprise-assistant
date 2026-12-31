@@ -2235,6 +2235,11 @@ form + .notice-box {
   max-width: 520px;
 }
 
+.change-password-submit-error {
+  max-width: 520px;
+  margin-bottom: var(--erp-space-4);
+}
+
 .change-password-help {
   margin-top: 0;
 }

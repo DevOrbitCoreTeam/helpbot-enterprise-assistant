@@ -4,10 +4,12 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { loadConfig } from "../src/config/env.js";
 import { hashPassword } from "../src/security/password.js";
 import { ensurePermissionsInitialized } from "../src/services/accessControlService.js";
+import { ensureDefaultUploadLimitSettings } from "../src/services/uploadLimitService.js";
 
 const SAMPLE_PDF_BYTES = await fs.readFile(path.resolve("data/library_pdfs/Algorithms_Reference_Guide.pdf"));
 
@@ -16,6 +18,7 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
 
   // 0. Ensure built-in user types and full permission catalog exist idempotently
   await ensurePermissionsInitialized(prisma);
+  await ensureDefaultUploadLimitSettings(prisma, loadConfig());
 
   const superAdminPw = process.env.SEED_SUPERADMIN_PASSWORD || "SuperAdminPass@2026";
   const hodPw = process.env.SEED_HOD_PASSWORD || "HodPass@2026";
@@ -174,21 +177,32 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
     });
   }
 
-  // 6. Library Book
+  // 6. Library Book (stored directly in database attachments table)
   const existingBook = await prisma.libraryBook.findFirst();
   if (!existingBook) {
-    const samplePath = path.join(uploadsDir, "seed_algorithms_guide.pdf");
-    await fs.writeFile(samplePath, SAMPLE_PDF_BYTES);
-    await prisma.libraryBook.create({
+    const createdBook = await prisma.libraryBook.create({
       data: {
         title: "Algorithms & Data Structures Reference Guide",
         description: "Departmental study handbook covering complexity analysis, trees, and shortest-path algorithms.",
         subject: "Algorithms",
         departmentId: cse.id,
         fileName: "Algorithms_Reference_Guide.pdf",
-        storedPath: "seed_algorithms_guide.pdf",
+        storedPath: "db:library-seed-algorithms-guide.pdf",
         fileSizeBytes: SAMPLE_PDF_BYTES.length,
         mimeType: "application/pdf",
+        uploadedBy: prof.id,
+      },
+    });
+    await prisma.attachment.create({
+      data: {
+        module: "library",
+        recordId: createdBook.id,
+        storageKey: "db:library-seed-algorithms-guide.pdf",
+        fileName: "Algorithms_Reference_Guide.pdf",
+        fileExtension: ".pdf",
+        mimeType: "application/pdf",
+        fileSizeBytes: SAMPLE_PDF_BYTES.length,
+        content: SAMPLE_PDF_BYTES,
         uploadedBy: prof.id,
       },
     });
@@ -294,7 +308,11 @@ export async function seedDatabase(prisma: PrismaClient, uploadsDir: string) {
   return { superAdminId: superAdmin.id, hodId: hod.id, professorId: prof.id, studentId: stu.id };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isDirectExecution =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectExecution) {
   const config = loadConfig();
   if (config.isProduction && process.env.ALLOW_PROD_SEED !== "true") {
     console.error("Refusing to seed production database without ALLOW_PROD_SEED=true.");

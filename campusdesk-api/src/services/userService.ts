@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient, type UserRole } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "../security/errors.js";
-import { hashPassword } from "../security/password.js";
+import { hashPassword, verifyPassword } from "../security/password.js";
 import { hasPermission, isSuperAdminUser } from "../security/permissions.js";
 import type { AuthenticatedUser } from "../security/session.js";
 import { recordAuditLog } from "./auditService.js";
@@ -30,6 +30,11 @@ const userUpdateSchema = z.object({
 });
 
 const passwordResetSchema = z.object({
+  newPassword: z.string().min(8).max(128),
+});
+
+const passwordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
   newPassword: z.string().min(8).max(128),
 });
 
@@ -395,6 +400,53 @@ export async function resetUserPassword(
   });
 
   return { reset: true, userId };
+}
+
+export async function changeMyPassword(
+  prisma: PrismaClient,
+  actor: AuthenticatedUser,
+  rawInput: unknown
+) {
+  const parsed = passwordChangeSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid password.");
+  }
+
+  const { currentPassword, newPassword } = parsed.data;
+  if (newPassword === currentPassword) {
+    throw new AppError(
+      "BAD_USER_INPUT",
+      "New password must be different from your current password."
+    );
+  }
+
+  const existing = await prisma.user.findUnique({ where: { id: actor.id } });
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "User account not found.");
+  }
+  if (!verifyPassword(currentPassword, existing.passwordHash)) {
+    throw new AppError("UNAUTHENTICATED", "Current password is incorrect.");
+  }
+
+  const newHash = hashPassword(newPassword);
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: actor.id },
+      data: { passwordHash: newHash },
+    });
+    await tx.userSession.updateMany({
+      where: { userId: actor.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await recordAuditLog(tx, {
+      actorUserId: actor.id,
+      action: "USER_PASSWORD_CHANGED",
+      entity: "user",
+      entityId: actor.id,
+    });
+  });
+
+  return { changed: true, userId: actor.id };
 }
 
 export async function deleteUser(

@@ -1,5 +1,7 @@
+import { extractReturnToFromState } from "../utils/navigation";
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import {
   COURSES_QUERY,
@@ -34,6 +36,8 @@ export const ExamFormPage: React.FC = () => {
   const examId = id ? Number(id) : null;
   const isEdit = Boolean(examId);
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnDestination = extractReturnToFromState(location.state) ?? "/exams";
 
   const { data: coursesData, error: coursesError } = useQuery(COURSES_QUERY, {
     fetchPolicy: "network-only",
@@ -52,7 +56,9 @@ export const ExamFormPage: React.FC = () => {
   const [updateExam] = useMutation(UPDATE_EXAM_MUTATION);
 
   const [saving, setSaving] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState("");
+  useFeedbackToast({ error });
 
   const nowLocal = new Date().toISOString().slice(0, 16);
   const nextWeekLocal = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16);
@@ -206,7 +212,8 @@ export const ExamFormPage: React.FC = () => {
           refetchQueries: [{ query: EXAMS_QUERY }],
         });
       }
-      navigate("/exams");
+      toast.success(isEdit ? "Examination updated successfully." : "Examination created successfully.");
+      navigate(returnDestination);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save examination.");
     } finally {
@@ -432,7 +439,7 @@ export const ExamFormPage: React.FC = () => {
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? "Saving..." : isEdit ? "Save Examination" : "Create Examination"}
             </button>
-            <Link className="btn" to="/exams">
+            <Link className="btn" to={returnDestination}>
               Cancel
             </Link>
           </div>

@@ -161,8 +161,11 @@ export class HelpBotAssistantElement extends HTMLElement {
     this._focusTimer = null;
     this._revealTimer = null;
 
+    this._outsideClickActive = false;
+
     this._handleContextChanged = this._handleContextChanged.bind(this);
     this._handleKeyDown = this._handleKeyDown.bind(this);
+    this._handleOutsidePointerDown = this._handleOutsidePointerDown.bind(this);
   }
 
   connectedCallback() {
@@ -175,6 +178,7 @@ export class HelpBotAssistantElement extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("helpbot:context-changed", this._handleContextChanged);
     window.removeEventListener("keydown", this._handleKeyDown);
+    this._detachOutsideClickListener();
     if (this._observer) this._observer.disconnect();
     if (this._debounceTimer) clearTimeout(this._debounceTimer);
     if (this._closeTimer) clearTimeout(this._closeTimer);
@@ -241,9 +245,9 @@ export class HelpBotAssistantElement extends HTMLElement {
   _renderShell() {
     const apiBase = (this._config && this._config.api_base_url) || "";
     const cssUrl = apiBase
-      ? `${apiBase.replace(/\/+$/, "")}${STYLESHEET_PATH}?v=2`
+      ? `${apiBase.replace(/\/+$/, "")}${STYLESHEET_PATH}?v=3`
       : "";
-    const title = (this._config && this._config.widget_title) || "HelpBot AI Assistant";
+    const title = "CampusDesk Assistant";
 
     this.shadowRoot.innerHTML = `
       ${cssUrl ? `<link rel="stylesheet" href="${escapeHtml(cssUrl)}" />` : ""}
@@ -256,27 +260,62 @@ export class HelpBotAssistantElement extends HTMLElement {
       >
         <header class="hb-header">
           <div class="hb-header-brand">
-            <span class="hb-brand-mark" aria-hidden="true">HB</span>
+            <span class="hb-brand-mark" aria-hidden="true">CD</span>
             <div class="hb-title-group">
               <h2 class="hb-title">${escapeHtml(title)}</h2>
-              <span class="hb-status" aria-live="polite">
+              <span class="hb-status-indicator" title="${escapeHtml(this._statusText)}" aria-live="polite">
                 <span class="hb-status-dot" data-role="status-dot"></span>
-                <span data-role="status-text">${escapeHtml(this._statusText)}</span>
+                <span class="hb-sr-only" data-role="status-text">${escapeHtml(this._statusText)}</span>
               </span>
             </div>
           </div>
           <div class="hb-header-actions">
-            <button type="button" class="hb-icon-btn" data-action="toggle-expand" aria-label="Expand or compact panel">
-              ${this._isExpanded ? "Compact" : "Expand"}
+            <button
+              type="button"
+              class="hb-icon-btn"
+              data-action="toggle-expand"
+              title="${this._isExpanded ? "Compact" : "Expand"}"
+              aria-label="${this._isExpanded ? "Compact panel" : "Expand panel"}"
+              aria-pressed="${this._isExpanded ? "true" : "false"}"
+            >
+              ${this._getExpandIconSvg(this._isExpanded)}
             </button>
-            <button type="button" class="hb-icon-btn" data-action="toggle-history" aria-label="Toggle chat history">
-              History
+            <button
+              type="button"
+              class="hb-icon-btn"
+              data-action="toggle-history"
+              title="History"
+              aria-label="Toggle chat history"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M12 7v5l4 2" />
+              </svg>
             </button>
-            <button type="button" class="hb-icon-btn" data-action="new-chat" aria-label="Start new conversation">
-              New
+            <button
+              type="button"
+              class="hb-icon-btn"
+              data-action="new-chat"
+              title="New chat"
+              aria-label="Start new conversation"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14" />
+                <path d="M5 12h14" />
+              </svg>
             </button>
-            <button type="button" class="hb-icon-btn" data-action="close" aria-label="Close HelpBot">
-              ✕
+            <button
+              type="button"
+              class="hb-icon-btn"
+              data-action="close"
+              title="Minimize"
+              aria-label="Minimize CampusDesk Assistant"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
             </button>
           </div>
         </header>
@@ -333,6 +372,13 @@ export class HelpBotAssistantElement extends HTMLElement {
     this._updateContextBar();
   }
 
+  _getExpandIconSvg(isExpanded) {
+    if (isExpanded) {
+      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6" /><path d="M20 10h-6V4" /><path d="M14 10 21 3" /><path d="M3 21l7-7" /></svg>`;
+    }
+    return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" /></svg>`;
+  }
+
   _bindEvents() {
     const root = this.shadowRoot;
     root.querySelector('[data-action="toggle-open"]')?.addEventListener("click", () => {
@@ -346,7 +392,12 @@ export class HelpBotAssistantElement extends HTMLElement {
       const panel = root.querySelector(".hb-panel");
       const btn = root.querySelector('[data-action="toggle-expand"]');
       if (panel) panel.classList.toggle("expanded", this._isExpanded);
-      if (btn) btn.textContent = this._isExpanded ? "Compact" : "Expand";
+      if (btn) {
+        btn.innerHTML = this._getExpandIconSvg(this._isExpanded);
+        btn.setAttribute("title", this._isExpanded ? "Compact" : "Expand");
+        btn.setAttribute("aria-label", this._isExpanded ? "Compact panel" : "Expand panel");
+        btn.setAttribute("aria-pressed", this._isExpanded ? "true" : "false");
+      }
     });
     root.querySelector('[data-action="new-chat"]')?.addEventListener("click", () => {
       this._conversationId = null;
@@ -382,6 +433,38 @@ export class HelpBotAssistantElement extends HTMLElement {
     if (event.key === "Escape" && this._isOpen) {
       this._setOpen(false);
     }
+  }
+
+  _attachOutsideClickListener() {
+    if (this._outsideClickActive || typeof document === "undefined") return;
+    document.addEventListener("pointerdown", this._handleOutsidePointerDown, true);
+    this._outsideClickActive = true;
+  }
+
+  _detachOutsideClickListener() {
+    if (!this._outsideClickActive || typeof document === "undefined") return;
+    document.removeEventListener("pointerdown", this._handleOutsidePointerDown, true);
+    this._outsideClickActive = false;
+  }
+
+  _handleOutsidePointerDown(event) {
+    if (!this._isOpen || this.isConnected === false) return;
+    const panel = this.shadowRoot?.querySelector(".hb-panel");
+    const launcher = this.shadowRoot?.querySelector('[data-action="toggle-open"]');
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+
+    const clickedInsidePanel =
+      Boolean(panel) &&
+      (path.includes(panel) || (event.target instanceof Node && panel.contains(event.target)));
+    const clickedInsideLauncher =
+      Boolean(launcher) &&
+      (path.includes(launcher) || (event.target instanceof Node && launcher.contains(event.target)));
+
+    if (clickedInsidePanel || clickedInsideLauncher) {
+      return;
+    }
+
+    this._setOpen(false);
   }
 
   _handleContextChanged() {
@@ -441,6 +524,7 @@ export class HelpBotAssistantElement extends HTMLElement {
     const launcher = this.shadowRoot.querySelector('[data-action="toggle-open"]');
 
     if (open) {
+      this._attachOutsideClickListener();
       if (launcher) {
         launcher.classList.toggle("is-hidden", true);
         launcher.setAttribute("aria-expanded", "true");
@@ -470,6 +554,7 @@ export class HelpBotAssistantElement extends HTMLElement {
         }, 120);
       }
     } else {
+      this._detachOutsideClickListener();
       if (launcher) {
         launcher.classList.toggle("is-hidden", true);
         launcher.setAttribute("aria-expanded", "false");
@@ -529,10 +614,10 @@ export class HelpBotAssistantElement extends HTMLElement {
       const status = await this._client.getAiStatus();
       if (status.ready) {
         this._connectionState = "ready";
-        this._statusText = `Connected (${status.provider})`;
+        this._statusText = "Online";
       } else {
         this._connectionState = "degraded";
-        this._statusText = "Connected — Gemini key required";
+        this._statusText = "Limited availability";
       }
     } catch {
       this._connectionState = "offline";
@@ -544,7 +629,9 @@ export class HelpBotAssistantElement extends HTMLElement {
   _updateStatusIndicator() {
     const dot = this.shadowRoot.querySelector('[data-role="status-dot"]');
     const text = this.shadowRoot.querySelector('[data-role="status-text"]');
+    const indicator = this.shadowRoot.querySelector(".hb-status-indicator");
     if (text) text.textContent = this._statusText;
+    if (indicator) indicator.setAttribute("title", this._statusText);
     if (dot) {
       dot.classList.remove("warn", "err");
       if (this._connectionState === "degraded") dot.classList.add("warn");
@@ -638,8 +725,9 @@ export class HelpBotAssistantElement extends HTMLElement {
     if (!this._messages.length && !this._isLoading) {
       container.innerHTML = `
         <div class="hb-empty">
-          <strong>Contextual ERP Assistant</strong>
-          <p>Ask how to use this page, what fields are required, or your next step. Context updates automatically as you navigate.</p>
+          <div class="hb-empty-mark" aria-hidden="true">CD</div>
+          <strong>CampusDesk Assistant</strong>
+          <p>Ask how to use this page, find academic info, or plan your next step.</p>
         </div>`;
       return;
     }

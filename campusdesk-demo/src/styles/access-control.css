@@ -293,3 +293,231 @@
     min-width: 210px;
   }
 }
+
+/* ==========================================================================
+   Centralized File Upload Size Management Matrix
+   ========================================================================== */
+
+.fsize-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--accent, #ff5800);
+  color: var(--accent, #ff5800);
+  background: #fff8f4;
+  font-weight: 600;
+}
+
+.fsize-launch-btn:hover {
+  background: #fff0e6;
+}
+
+.fsize-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.fsize-modal-card {
+  width: min(1060px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+  padding: 22px 24px;
+}
+
+.fsize-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fsize-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.fsize-header-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.fsize-header-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #fff2eb;
+  color: var(--accent, #ff5800);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fsize-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fsize-search-wrap {
+  position: relative;
+  flex: 1 1 300px;
+  min-width: 240px;
+}
+
+.fsize-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted, #6b7280);
+  pointer-events: none;
+}
+
+.fsize-search-input {
+  width: 100%;
+  padding-left: 34px;
+}
+
+.fsize-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.fsize-group {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface, #ffffff);
+}
+
+.fsize-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #f9fafb;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+
+.fsize-group-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-primary, #111827);
+}
+
+.fsize-group-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted, #6b7280);
+}
+
+.fsize-table th,
+.fsize-table td {
+  vertical-align: middle;
+}
+
+.fsize-location-cell {
+  min-width: 240px;
+}
+
+.fsize-location-name {
+  font-weight: 600;
+  color: var(--text-primary, #111827);
+  word-break: break-word;
+}
+
+.fsize-location-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted, #6b7280);
+  margin-top: 2px;
+}
+
+.fsize-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.fsize-type-pdf {
+  background: #fff2eb;
+  color: #c2410c;
+}
+
+.fsize-type-image {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.fsize-type-other_documents {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.fsize-input-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fsize-num-input {
+  width: 88px;
+  text-align: right;
+  font-weight: 600;
+}
+
+.fsize-num-input.is-invalid {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.fsize-unit {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted, #6b7280);
+}
+
+.fsize-row-dirty {
+  background: #fffaf5;
+}
+
+.fsize-field-error {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: #dc2626;
+  font-weight: 500;
+}
+
+.fsize-field-unsaved {
+  margin-top: 4px;
+  font-size: 0.74rem;
+  color: #c2410c;
+}
+
+.upload-limit-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--text-muted, #6b7280);
+}

@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -44,8 +45,10 @@ export const CourseFormPage: React.FC = () => {
     refetchQueries: [COURSES_QUERY],
   });
 
+  const toast = useToast();
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
   const [showCreateDepartmentModal, setShowCreateDepartmentModal] = useState(false);
   const [form, setForm] = useState({
     code: "",
@@ -153,6 +156,7 @@ export const CourseFormPage: React.FC = () => {
           },
         });
       }
+      toast.success(isEdit ? "Course updated successfully." : "Course created successfully.");
       navigate("/courses");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save course.");

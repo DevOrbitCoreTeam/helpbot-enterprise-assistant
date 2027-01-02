@@ -96,7 +96,7 @@ export const apolloClient = new ApolloClient({
 
 export async function uploadLibraryPdf(formData: FormData): Promise<{ id: number; title: string }> {
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE_URL}/library`, {
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/library/upload`, {
     method: "POST",
     credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -109,10 +109,30 @@ export async function uploadLibraryPdf(formData: FormData): Promise<{ id: number
   return res.json();
 }
 
+export async function replaceLibraryBookFile(
+  bookId: number,
+  file: File
+): Promise<{ id: number; fileName: string; fileSizeBytes: number }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/library/${bookId}/file`, {
+    method: "PUT",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to replace library PDF." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to replace library PDF.");
+  }
+  return payload;
+}
+
 export async function fetchLibraryPdfBlobUrl(bookId: number, download = false): Promise<string> {
   const token = getStoredToken();
   const res = await fetch(
-    `${API_BASE_URL}/library/${bookId}/file${download ? "?download=1" : ""}`,
+    `${API_BASE_URL.replace(/\/+$/, "")}/library/${bookId}/file${download ? "?download=1" : ""}`,
     {
       method: "GET",
       credentials: "include",
@@ -120,7 +140,8 @@ export async function fetchLibraryPdfBlobUrl(bookId: number, download = false): 
     }
   );
   if (!res.ok) {
-    throw new Error("Could not load library PDF document.");
+    const payload = await res.json().catch(() => ({ error: "Could not load library PDF document." }));
+    throw new Error(payload.error || "Could not load library PDF document.");
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
@@ -200,6 +221,29 @@ export async function uploadCourseMaterialFile(
   return payload;
 }
 
+export async function replaceCourseMaterialFile(
+  materialId: number,
+  file: File
+): Promise<{ id: number; fileName: string; kind: "pdf" | "image"; totalPages: number }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/courses/materials/${materialId}/file`,
+    {
+      method: "PUT",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    }
+  );
+  const payload = await res.json().catch(() => ({ error: "Failed to replace study material file." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to replace study material file.");
+  }
+  return payload;
+}
+
 export async function fetchCourseMaterialArrayBuffer(materialId: number): Promise<ArrayBuffer> {
   const token = getStoredToken();
   const res = await fetch(
@@ -213,6 +257,11 @@ export async function fetchCourseMaterialArrayBuffer(materialId: number): Promis
   if (!res.ok) {
     const payload = await res.json().catch(() => ({ error: "Could not load study material." }));
     throw new Error(payload.error || "Could not load study material.");
+  }
+  const contentType = (res.headers.get("Content-Type") || "").toLowerCase();
+  if (contentType.includes("application/json") || contentType.includes("text/html")) {
+    const payload = await res.json().catch(() => null);
+    throw new Error(payload?.error || "Server returned an invalid response instead of the study material file.");
   }
   return res.arrayBuffer();
 }
@@ -291,7 +340,8 @@ export async function fetchAssignmentHandoutBlobUrl(
     }
   );
   if (!res.ok) {
-    throw new Error("Could not load assignment handout PDF.");
+    const payload = await res.json().catch(() => ({ error: "Could not load assignment handout PDF." }));
+    throw new Error(payload.error || "Could not load assignment handout PDF.");
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
@@ -328,6 +378,22 @@ export async function submitAssignmentPdfForm(
   return payload;
 }
 
+export async function removeSubmissionAttachment(activityId: number): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/assignments/${activityId}/submission/file`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Failed to remove submission PDF." }));
+    throw new Error(payload.error || "Failed to remove submission PDF.");
+  }
+}
+
 export async function fetchSubmissionPdfBlobUrl(
   submissionId: number,
   download = false
@@ -342,8 +408,248 @@ export async function fetchSubmissionPdfBlobUrl(
     }
   );
   if (!res.ok) {
-    throw new Error("Could not load student submission PDF.");
+    const payload = await res.json().catch(() => ({ error: "Could not load student submission PDF." }));
+    throw new Error(payload.error || "Could not load student submission PDF.");
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
+}
+
+export async function uploadNoticeAttachment(noticeId: number, file: File): Promise<{ id: number; attachmentName: string | null }> {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/notices/${noticeId}/attachment`, {
+    method: "POST",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Attachment upload failed" }));
+    throw new Error(payload.error || "Failed to upload attachment");
+  }
+  return res.json();
+}
+
+export async function deleteNoticeAttachment(noticeId: number): Promise<{ id: number; attachmentName: string | null }> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/notices/${noticeId}/attachment`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Failed to remove notice attachment." }));
+    throw new Error(payload.error || "Failed to remove notice attachment.");
+  }
+  return res.json();
+}
+
+export async function fetchNoticeAttachmentBlobUrl(noticeId: number, download = false): Promise<string> {
+  const token = getStoredToken();
+  const res = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/notices/${noticeId}/attachment${download ? "?download=1" : ""}`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: "Could not load notice attachment." }));
+    throw new Error(payload.error || "Could not load notice attachment.");
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+/* ==========================================================================
+   Shared Binary Attachment Fetch & Download Helpers
+   ========================================================================== */
+
+export interface FetchedAttachment {
+  buffer: ArrayBuffer;
+  mimeType: string;
+  fileName: string | null;
+}
+
+function parseContentDispositionFileName(header: string | null): string | null {
+  if (!header) return null;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const basicMatch = /filename="?([^";]+)"?/i.exec(header);
+  return basicMatch?.[1]?.trim() || null;
+}
+
+export function triggerBlobDownload(
+  buffer: ArrayBuffer,
+  fileName: string,
+  mimeType = "application/octet-stream"
+): void {
+  const blob = new Blob([buffer], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName || "attachment";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function fetchProtectedAttachment(
+  endpointPath: string,
+  fallbackError: string
+): Promise<FetchedAttachment> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}${endpointPath}`, {
+    method: "GET",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: fallbackError }));
+    throw new Error(payload.error || fallbackError);
+  }
+  const mimeType = res.headers.get("Content-Type") || "application/octet-stream";
+  const lowerMime = mimeType.toLowerCase();
+  if (lowerMime.includes("application/json") || lowerMime.includes("text/html")) {
+    const payload = await res.json().catch(() => null);
+    throw new Error(payload?.error || fallbackError);
+  }
+  const fileName = parseContentDispositionFileName(res.headers.get("Content-Disposition"));
+  const buffer = await res.arrayBuffer();
+  return { buffer, mimeType, fileName };
+}
+
+export async function fetchNoticeAttachmentBuffer(noticeId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/notices/${noticeId}/attachment`,
+    "Could not load notice attachment."
+  );
+}
+
+export async function fetchLibraryPdfBuffer(bookId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/library/${bookId}/file`,
+    "Could not load library PDF document."
+  );
+}
+
+export async function fetchAssignmentHandoutBuffer(activityId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/assignments/${activityId}/handout`,
+    "Could not load assignment handout PDF."
+  );
+}
+
+export async function fetchSubmissionPdfBuffer(submissionId: number): Promise<FetchedAttachment> {
+  return fetchProtectedAttachment(
+    `/submissions/${submissionId}/file`,
+    "Could not load student submission PDF."
+  );
+}
+
+/* ==========================================================================
+   Centralized File Upload Size Management API Helpers
+   ========================================================================== */
+
+export type UploadFileCategory = "pdf" | "image" | "other_documents";
+
+export type UploadLimitSettingKey =
+  | "library_pdf"
+  | "notice_pdf"
+  | "course_material_pdf"
+  | "assignment_handout_pdf"
+  | "assignment_submission_pdf"
+  | "profile_photo"
+  | "course_material_image"
+  | "notice_image"
+  | "notice_document";
+
+export interface EffectiveUploadLimit {
+  settingKey: UploadLimitSettingKey;
+  uploadLocation: string;
+  module: string;
+  fileCategory: UploadFileCategory;
+  fileTypeLabel: string;
+  acceptedExtensions: string;
+  maxSizeMb: number;
+  isActive: boolean;
+  displayOrder: number;
+}
+
+export interface AdminUploadLimitSetting extends EffectiveUploadLimit {
+  id: number;
+  updatedBy: number | null;
+  updatedByName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchEffectiveUploadLimits(): Promise<{
+  minSizeMb: number;
+  maxSizeMb: number;
+  limits: EffectiveUploadLimit[];
+}> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/upload-limits`, {
+    method: "GET",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to load upload size limits." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to load upload size limits.");
+  }
+  return payload;
+}
+
+export async function fetchAdminUploadLimits(): Promise<{
+  minSizeMb: number;
+  maxSizeMb: number;
+  settings: AdminUploadLimitSetting[];
+}> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/access-control/upload-limits`, {
+    method: "GET",
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to load file size settings." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to load file size settings.");
+  }
+  return payload;
+}
+
+export async function updateAdminUploadLimits(
+  updates: Array<{ settingKey: UploadLimitSettingKey; maxSizeMb: number }>
+): Promise<{
+  minSizeMb: number;
+  maxSizeMb: number;
+  settings: AdminUploadLimitSetting[];
+}> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/access-control/upload-limits`, {
+    method: "PUT",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ updates }),
+  });
+  const payload = await res.json().catch(() => ({ error: "Failed to save file size settings." }));
+  if (!res.ok) {
+    throw new Error(payload.error || "Failed to save file size settings.");
+  }
+  return payload;
 }

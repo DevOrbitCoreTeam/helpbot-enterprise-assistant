@@ -143,6 +143,11 @@ export const typeDefs = `#graphql
     userId: Int!
   }
 
+  type ChangePasswordPayload {
+    changed: Boolean!
+    userId: Int!
+  }
+
   type NotificationItem {
     id: String!
     severity: String!
@@ -255,11 +260,73 @@ export const typeDefs = `#graphql
     announcements: [StudentDashboardAnnouncement!]!
   }
 
+  type RoleDashboardFeedItem {
+    id: String!
+    type: String!
+    title: String!
+    subtitle: String
+    timestampLabel: String!
+    category: String!
+    priority: String!
+    statusLabel: String!
+    route: String!
+  }
+
+  type RoleDashboardCourseItem {
+    id: Int!
+    code: String!
+    name: String!
+    professorName: String!
+    departmentName: String
+    academicYear: String!
+    duration: String!
+    enrolledStudents: Int!
+    activityCount: Int!
+    pendingReviews: Int!
+    averageProgress: Int!
+  }
+
+  type DepartmentPerformanceSummary {
+    overallPercent: Int!
+    passedPercent: Int!
+    failedPercent: Int!
+    evaluatedAttempts: Int!
+    feeCollectionPercent: Int!
+    activeCourseCount: Int!
+  }
+
+  type HodDashboardDetails {
+    departmentName: String
+    departmentCode: String
+    totalDepartments: Int!
+    totalUserTypes: Int!
+    activeUsersCount: Int!
+    libraryBookCount: Int!
+    attendanceRatePercent: Int!
+    performance: DepartmentPerformanceSummary!
+    recentActivities: [RoleDashboardFeedItem!]!
+    courses: [RoleDashboardCourseItem!]!
+  }
+
+  type ProfessorDashboardDetails {
+    profileStatus: String!
+    academicYear: String
+    departmentName: String
+    gradedSubmissions: Int!
+    totalSubmissions: Int!
+    libraryBookCount: Int!
+    upcomingClasses: [RoleDashboardFeedItem!]!
+    recentUpdates: [RoleDashboardFeedItem!]!
+    myCourses: [RoleDashboardCourseItem!]!
+  }
+
   type DashboardSummary {
     role: UserRole!
     profileStatus: String
     metrics: DashboardMetrics!
     studentDashboard: StudentDashboardDetails
+    hodDashboard: HodDashboardDetails
+    professorDashboard: ProfessorDashboardDetails
   }
 
   type UserRecord {
@@ -1040,6 +1107,55 @@ export const typeDefs = `#graphql
     totalPages: Int
   }
 
+
+  type NoticeItem {
+    id: Int!
+    title: String!
+    description: String!
+    category: String!
+    targetAudience: String!
+    departmentId: Int
+    departmentName: String
+    courseId: Int
+    courseCode: String
+    courseName: String
+    isPinned: Boolean!
+    isExpired: Boolean!
+    publishedAt: String!
+    expiresAt: String
+    attachmentName: String
+    attachmentMime: String
+    attachmentBytes: Int
+    createdBy: Int!
+    createdByName: String!
+    createdByRole: String!
+    canManage: Boolean!
+    createdAt: String!
+    updatedAt: String!
+  }
+
+  input NoticeCreateInput {
+    title: String!
+    description: String!
+    category: String!
+    targetAudience: String!
+    departmentId: Int
+    courseId: Int
+    isPinned: Boolean
+    expiresAt: String
+  }
+
+  input NoticeUpdateInput {
+    title: String
+    description: String
+    category: String
+    targetAudience: String
+    departmentId: Int
+    courseId: Int
+    isPinned: Boolean
+    expiresAt: String
+  }
+
   type Query {
     me: AuthUser!
     departments: [Department!]!
@@ -1075,6 +1191,9 @@ export const typeDefs = `#graphql
 
     libraryBooks(subject: String, search: String): [LibraryBook!]!
 
+    notices(category: String, departmentId: Int, search: String, pinnedOnly: Boolean, includeExpired: Boolean): [NoticeItem!]!
+    notice(id: Int!): NoticeItem!
+
     feesDashboard: FeeDashboard!
 
     exams: [ExamSummary!]!
@@ -1095,6 +1214,7 @@ export const typeDefs = `#graphql
     createUser(input: UserCreateInput!): UserRecord!
     updateUser(id: Int!, input: UserUpdateInput!): UserRecord!
     resetUserPassword(id: Int!, newPassword: String!): ResetPasswordPayload!
+    changeMyPassword(currentPassword: String!, newPassword: String!): ChangePasswordPayload!
     deleteUser(id: Int!): DeletePayload!
 
     updateMyProfile(input: ProfileUpdateInput!): MyProfile!
@@ -1117,6 +1237,10 @@ export const typeDefs = `#graphql
 
     updateLibraryBook(id: Int!, input: LibraryUpdateInput!): LibraryBook!
     deleteLibraryBook(id: Int!): DeletePayload!
+
+    createNotice(input: NoticeCreateInput!): NoticeItem!
+    updateNotice(id: Int!, input: NoticeUpdateInput!): NoticeItem!
+    deleteNotice(id: Int!): DeletePayload!
 
     createFeeAssignment(input: FeeCreateInput!): FeeAssignment!
     updateFeeAssignment(id: Int!, input: FeeUpdateInput!): FeeAssignment!

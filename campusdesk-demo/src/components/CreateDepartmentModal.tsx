@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useState } from "react";
 import { useMutation } from "@apollo/client";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -31,7 +32,9 @@ export const CreateDepartmentModal: React.FC<CreateDepartmentModalProps> = ({
 }) => {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const toast = useToast();
   const [errorMessage, setErrorMessage] = useState("");
+  useFeedbackToast({ error: errorMessage });
 
   const [createDepartment, { loading }] = useMutation<{
     createDepartment: CreatedDepartment;
@@ -84,6 +87,7 @@ export const CreateDepartmentModal: React.FC<CreateDepartmentModalProps> = ({
         const created = data.createDepartment;
         setCode("");
         setName("");
+        toast.success(`Department "${created.code} - ${created.name}" created.`);
         onCreated(created);
       }
     } catch (err) {

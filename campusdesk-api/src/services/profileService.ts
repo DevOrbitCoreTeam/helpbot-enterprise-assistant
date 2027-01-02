@@ -7,7 +7,14 @@ import { z } from "zod";
 import { AppError } from "../security/errors.js";
 import { hasPermission } from "../security/permissions.js";
 import type { AuthenticatedUser } from "../security/session.js";
+import {
+  deleteAttachmentsForRecord,
+  findAttachmentByStorageKey,
+  replaceAttachmentForRecord,
+  validateAttachmentFile,
+} from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
+import { getEffectiveUploadLimitMb } from "./uploadLimitService.js";
 
 const studentUpdateSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
@@ -559,65 +566,58 @@ export async function uploadMyProfilePhoto(
     );
   }
 
-  if (!params.buffer || params.buffer.length === 0) {
-    throw new AppError("BAD_USER_INPUT", "Uploaded image file is empty.");
-  }
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "profile_photo");
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: [".jpg", ".jpeg", ".png"],
+    maxSizeMb,
+    label: "Profile photo",
+  });
 
-  const maxBytes = config.maxProfilePhotoMb * 1024 * 1024;
-  if (params.buffer.length > maxBytes) {
-    throw new AppError(
-      "BAD_USER_INPUT",
-      `Profile photo exceeds maximum size of ${config.maxProfilePhotoMb} MB.`,
-      413
-    );
-  }
-
-  const { ext } = detectAllowedImageType(params.originalName, params.mimeType, params.buffer);
-
-  const baseDir = path.resolve(config.profilePhotosDir);
-  await fs.mkdir(baseDir, { recursive: true });
+  const ext = validated.fileExtension === ".png" ? "png" : "jpg";
   const storedFileName = `user-${user.id}-${crypto.randomBytes(12).toString("hex")}.${ext}`;
-  const targetPath = path.resolve(baseDir, storedFileName);
-  if (!targetPath.startsWith(baseDir + path.sep)) {
-    throw new AppError("BAD_USER_INPUT", "Invalid photo storage path.");
-  }
-
-  await fs.writeFile(targetPath, params.buffer);
   const nextPhotoUrl = `${PROFILE_PHOTO_PREFIX}${storedFileName}`;
 
-  try {
-    await prisma.$transaction(async (tx) => {
-      if (user.role === "student") {
-        await tx.studentProfile.update({
-          where: { userId: user.id },
-          data: { photoUrl: nextPhotoUrl },
-        });
-      } else {
-        await tx.professorProfile.update({
-          where: { userId: user.id },
-          data: { photoUrl: nextPhotoUrl },
-        });
-      }
-      await recordAuditLog(tx, {
-        actorUserId: user.id,
-        action: "PROFILE_PHOTO_UPLOADED",
-        entity: `${user.role}_profile`,
-        entityId: current.id,
-        metadata: { fileSizeBytes: params.buffer.length, ext },
-      });
+  await prisma.$transaction(async (tx) => {
+    await replaceAttachmentForRecord(tx, {
+      module: "profile_photo",
+      recordId: user.id,
+      storageKey: storedFileName,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: user.id,
     });
-  } catch (err) {
-    await fs.unlink(targetPath).catch(() => {});
-    throw err;
-  }
 
-  await deleteStoredPhotoIfLocal(config, current.photoUrl);
+    if (user.role === "student") {
+      await tx.studentProfile.update({
+        where: { userId: user.id },
+        data: { photoUrl: nextPhotoUrl },
+      });
+    } else {
+      await tx.professorProfile.update({
+        where: { userId: user.id },
+        data: { photoUrl: nextPhotoUrl },
+      });
+    }
+    await recordAuditLog(tx, {
+      actorUserId: user.id,
+      action: "PROFILE_PHOTO_UPLOADED",
+      entity: `${user.role}_profile`,
+      entityId: current.id,
+      metadata: { fileSizeBytes: validated.fileSizeBytes, ext },
+    });
+  });
+
   return getMyProfile(prisma, user);
 }
 
 export async function removeMyProfilePhoto(
   prisma: PrismaClient,
-  config: AppConfig,
+  _config: AppConfig,
   user: AuthenticatedUser
 ) {
   if (user.role !== "student" && user.role !== "professor") {
@@ -636,6 +636,7 @@ export async function removeMyProfilePhoto(
   }
 
   await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "profile_photo", user.id);
     if (user.role === "student") {
       await tx.studentProfile.update({
         where: { userId: user.id },
@@ -655,27 +656,39 @@ export async function removeMyProfilePhoto(
     });
   });
 
-  await deleteStoredPhotoIfLocal(config, current.photoUrl);
   return getMyProfile(prisma, user);
 }
 
 export async function resolveProfilePhotoFile(
+  prisma: PrismaClient,
   config: AppConfig,
   fileName: string
-): Promise<{ filePath: string; mimeType: string }> {
+): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
   if (!SAFE_PHOTO_FILENAME_RE.test(fileName)) {
     throw new AppError("NOT_FOUND", "Profile photo not found.");
   }
+
+  const stored = await findAttachmentByStorageKey(prisma, "profile_photo", fileName);
+  if (stored) {
+    return {
+      buffer: stored.buffer,
+      mimeType: stored.mimeType,
+      fileName: stored.fileName || fileName,
+    };
+  }
+
+  // Read-only fallback for pre-migration legacy photos if still present on disk
   const baseDir = path.resolve(config.profilePhotosDir);
   const filePath = path.resolve(baseDir, fileName);
-  if (!filePath.startsWith(baseDir + path.sep)) {
-    throw new AppError("NOT_FOUND", "Profile photo not found.");
+  if (filePath.startsWith(baseDir + path.sep)) {
+    try {
+      const buffer = await fs.readFile(filePath);
+      const mimeType = fileName.endsWith(".png") ? "image/png" : "image/jpeg";
+      return { buffer, mimeType, fileName };
+    } catch {
+      // Fall through to NOT_FOUND
+    }
   }
-  try {
-    await fs.access(filePath);
-  } catch {
-    throw new AppError("NOT_FOUND", "Profile photo not found.");
-  }
-  const mimeType = fileName.endsWith(".png") ? "image/png" : "image/jpeg";
-  return { filePath, mimeType };
+
+  throw new AppError("NOT_FOUND", "Profile photo not found.");
 }

@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -60,8 +61,10 @@ export const UserFormPage: React.FC = () => {
   });
   const [resetPassword, { loading: resetting }] = useMutation(RESET_USER_PASSWORD_MUTATION);
 
+  const toast = useToast();
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
   const [newPassword, setNewPassword] = useState("");
   const [showCreateTypeModal, setShowCreateTypeModal] = useState(false);
   const [showCreateDepartmentModal, setShowCreateDepartmentModal] = useState(false);
@@ -201,6 +204,7 @@ export const UserFormPage: React.FC = () => {
           },
         });
       }
+      toast.success(isEdit ? "User updated successfully." : "User created successfully.");
       navigate("/users");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save user.");

@@ -156,6 +156,7 @@ model Department {
   users        User[]
   courses      Course[]
   libraryBooks LibraryBook[]
+  notices      Notice[]
 
   @@map("departments")
 }
@@ -197,6 +198,9 @@ model User {
   uploadedCourseMaterials   CourseMaterial[]         @relation("CourseMaterialUploader")
   materialProgress          CourseMaterialProgress[] @relation("StudentMaterialProgress")
   materialPageReads         CourseMaterialPageRead[] @relation("StudentMaterialPageReads")
+  createdNotices            Notice[]                 @relation("NoticeCreator")
+  uploadedAttachments       Attachment[]             @relation("AttachmentUploader")
+  updatedUploadLimits       UploadLimitSetting[]     @relation("UploadLimitUpdater")
   auditLogs                 AuditLog[]               @relation("AuditActor")
 
   @@index([role], map: "idx_users_role")
@@ -303,6 +307,7 @@ model Course {
   registrations CourseRegistration[]
   activities    CourseActivity[]
   materials     CourseMaterial[]
+  notices       Notice[]
   examinations  Examination[]
 
   @@index([professorId], map: "idx_courses_professor")
@@ -611,4 +616,77 @@ model CourseMaterialPageRead {
   @@unique([materialId, studentId, pageNumber], map: "uq_material_page_read")
   @@index([materialId, studentId], map: "idx_material_page_read_lookup")
   @@map("course_material_page_reads")
+}
+
+model Notice {
+  id              Int       @id @default(autoincrement())
+  title           String    @db.VarChar(200)
+  description     String    @db.Text
+  category        String    @default("General Notices") @db.VarChar(80)
+  targetAudience  String    @default("ALL") @map("target_audience") @db.VarChar(32)
+  departmentId    Int?      @map("department_id")
+  courseId        Int?      @map("course_id")
+  isPinned        Boolean   @default(false) @map("is_pinned")
+  publishedAt     DateTime  @default(now()) @map("published_at")
+  expiresAt       DateTime? @map("expires_at")
+  attachmentName  String?   @map("attachment_name") @db.VarChar(255)
+  attachmentPath  String?   @map("attachment_path") @db.VarChar(255)
+  attachmentMime  String?   @map("attachment_mime") @db.VarChar(120)
+  attachmentBytes Int?      @map("attachment_bytes")
+  createdBy       Int       @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  course     Course?     @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  creator    User        @relation("NoticeCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([category], map: "idx_notices_category")
+  @@index([departmentId], map: "idx_notices_department")
+  @@index([isPinned, publishedAt], map: "idx_notices_pinned_published")
+  @@index([expiresAt], map: "idx_notices_expires_at")
+  @@map("notices")
+}
+
+model Attachment {
+  id            Int      @id @default(autoincrement())
+  module        String   @db.VarChar(60)
+  recordId      Int      @map("record_id")
+  storageKey    String   @unique @map("storage_key") @db.VarChar(160)
+  fileName      String   @map("file_name") @db.VarChar(255)
+  fileExtension String   @map("file_extension") @db.VarChar(20)
+  mimeType      String   @map("mime_type") @db.VarChar(120)
+  fileSizeBytes Int      @map("file_size_bytes")
+  content       Bytes    @db.LongBlob
+  uploadedBy    Int?     @map("uploaded_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  uploader User? @relation("AttachmentUploader", fields: [uploadedBy], references: [id], onDelete: SetNull)
+
+  @@index([module, recordId], map: "idx_attachments_module_record")
+  @@index([uploadedBy], map: "idx_attachments_uploader")
+  @@map("attachments")
+}
+
+model UploadLimitSetting {
+  id                 Int      @id @default(autoincrement())
+  settingKey         String   @unique @map("setting_key") @db.VarChar(80)
+  uploadLocation     String   @map("upload_location") @db.VarChar(160)
+  module             String   @db.VarChar(60)
+  fileCategory       String   @map("file_category") @db.VarChar(40)
+  fileTypeLabel      String   @map("file_type_label") @db.VarChar(60)
+  acceptedExtensions String   @map("accepted_extensions") @db.VarChar(200)
+  maxSizeMb          Int      @map("max_size_mb")
+  isActive           Boolean  @default(true) @map("is_active")
+  displayOrder       Int      @default(0) @map("display_order")
+  updatedBy          Int?     @map("updated_by")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  updater User? @relation("UploadLimitUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([fileCategory, displayOrder], map: "idx_upload_limits_category_order")
+  @@index([updatedBy], map: "idx_upload_limits_updater")
+  @@map("upload_limit_settings")
 }

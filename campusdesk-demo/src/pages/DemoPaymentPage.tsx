@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -35,7 +36,9 @@ export const DemoPaymentPage: React.FC = () => {
 
   const [payAmount, setPayAmount] = useState<string>("");
   const [processing, setProcessing] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState("");
+  useFeedbackToast({ error });
   const [receiptResult, setReceiptResult] = useState<ReceiptResult | null>(null);
 
   useEffect(() => {
@@ -69,6 +72,11 @@ export const DemoPaymentPage: React.FC = () => {
         refetchQueries: [{ query: FEES_DASHBOARD_QUERY }, { query: NOTIFICATIONS_QUERY }],
       });
       setReceiptResult(res?.processDemoPayment || null);
+      if (outcome === "success") {
+        toast.success("Payment processed successfully.");
+      } else {
+        toast.error("Payment failed. Please try again.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Payment simulation failed.");
     } finally {

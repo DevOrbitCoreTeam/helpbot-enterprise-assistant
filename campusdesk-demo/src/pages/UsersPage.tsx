@@ -1,3 +1,4 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -46,6 +47,7 @@ export const UsersPage: React.FC = () => {
   const [userTypeFilter, setUserTypeFilter] = useState("");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
   const [selectedUser, setSelectedUser] = useState<UserRow | null>(null);
   const [dialogError, setDialogError] = useState("");
 

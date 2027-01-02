@@ -1,13 +1,23 @@
-import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Prisma, type PrismaClient, type SubmissionStatus } from "@prisma/client";
+import { Prisma, type MaterialKind, type PrismaClient, type SubmissionStatus } from "@prisma/client";
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import { AppError } from "../security/errors.js";
 import { isSuperAdminUser } from "../security/permissions.js";
 import type { AuthenticatedUser } from "../security/session.js";
+import {
+  deleteAttachmentsForRecord,
+  findAttachmentByRecord,
+  generateAttachmentStorageKey,
+  replaceAttachmentForRecord,
+  validateAttachmentFile,
+} from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
+import {
+  getEffectiveUploadLimitMb,
+  resolveCourseMaterialUploadLimitKey,
+} from "./uploadLimitService.js";
 
 export type EffectiveHierarchyScope = "super_admin" | "hod" | "professor" | "student";
 
@@ -1019,25 +1029,19 @@ export async function uploadCourseMaterial(
     throw new AppError("BAD_USER_INPUT", parsed.error.issues[0]?.message || "Invalid material metadata.");
   }
 
-  if (!params.buffer || params.buffer.length === 0) {
-    throw new AppError("BAD_USER_INPUT", "Material file is empty.");
-  }
-  if (params.buffer.length > config.maxMaterialMb * 1024 * 1024) {
-    throw new AppError(
-      "PAYLOAD_TOO_LARGE",
-      `Material file exceeds maximum size of ${config.maxMaterialMb} MB.`
-    );
-  }
-
-  const detected = detectMaterialFileType(params.originalName, params.mimeType, params.buffer);
-  const totalPages = detected.kind === "pdf" ? estimatePdfPageCount(params.buffer) : 1;
-
-  await fs.mkdir(config.courseMaterialsDir, { recursive: true });
-  const storedName = `mat-c${params.courseId}-${crypto.randomBytes(12).toString("hex")}.${detected.ext}`;
-  const fullPath = safeResolveUnderDir(config.courseMaterialsDir, storedName);
-  await fs.writeFile(fullPath, params.buffer);
-
-  const safeOriginalName = path.basename(params.originalName || storedName).slice(0, 250);
+  const limitKey = resolveCourseMaterialUploadLimitKey(params.originalName);
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, limitKey);
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: [".pdf", ".png", ".jpg", ".jpeg", ".webp"],
+    maxSizeMb,
+    label: "Study material",
+  });
+  const materialKind: MaterialKind = validated.fileExtension === ".pdf" ? "pdf" : "image";
+  const totalPages = materialKind === "pdf" ? estimatePdfPageCount(validated.buffer) : 1;
+  const storageKey = generateAttachmentStorageKey(`mat-c${params.courseId}`, validated.fileExtension);
 
   const created = await prisma.$transaction(async (tx) => {
     const mat = await tx.courseMaterial.create({
@@ -1046,15 +1050,26 @@ export async function uploadCourseMaterial(
         uploadedBy: user.id,
         title: parsed.data.title,
         description: parsed.data.description,
-        kind: detected.kind,
-        fileName: safeOriginalName,
-        storedPath: storedName,
-        mimeType: detected.mime,
-        fileSizeBytes: params.buffer.length,
+        kind: materialKind,
+        fileName: validated.fileName,
+        storedPath: storageKey,
+        mimeType: validated.mimeType,
+        fileSizeBytes: validated.fileSizeBytes,
         totalPages,
         isPublished: parsed.data.isPublished,
       },
       include: { uploader: { select: { fullName: true } } },
+    });
+
+    await replaceAttachmentForRecord(tx, {
+      module: "course_material",
+      recordId: mat.id,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: user.id,
     });
 
     await recordAuditLog(tx, {
@@ -1062,7 +1077,7 @@ export async function uploadCourseMaterial(
       action: "COURSE_MATERIAL_UPLOADED",
       entity: "course_material",
       entityId: mat.id,
-      metadata: { courseId: params.courseId, kind: detected.kind, totalPages },
+      metadata: { courseId: params.courseId, kind: materialKind, totalPages },
     });
     return mat;
   });
@@ -1134,6 +1149,92 @@ export async function updateCourseMaterial(
   };
 }
 
+export async function replaceCourseMaterialFile(
+  prisma: PrismaClient,
+  config: AppConfig,
+  user: AuthenticatedUser,
+  params: {
+    materialId: number;
+    originalName: string;
+    mimeType: string;
+    buffer: Buffer;
+  }
+) {
+  const existing = await prisma.courseMaterial.findUnique({ where: { id: params.materialId } });
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Study material not found.");
+  }
+  await assertCourseAccess(prisma, user, existing.courseId, "manage");
+
+  const limitKey = resolveCourseMaterialUploadLimitKey(params.originalName);
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, limitKey);
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: [".pdf", ".png", ".jpg", ".jpeg", ".webp"],
+    maxSizeMb,
+    label: "Study material",
+  });
+  const materialKind: MaterialKind = validated.fileExtension === ".pdf" ? "pdf" : "image";
+  const totalPages = materialKind === "pdf" ? estimatePdfPageCount(validated.buffer) : 1;
+  const storageKey = generateAttachmentStorageKey(`mat-c${existing.courseId}`, validated.fileExtension);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await replaceAttachmentForRecord(tx, {
+      module: "course_material",
+      recordId: existing.id,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: user.id,
+    });
+
+    const mat = await tx.courseMaterial.update({
+      where: { id: existing.id },
+      data: {
+        kind: materialKind,
+        fileName: validated.fileName,
+        storedPath: storageKey,
+        mimeType: validated.mimeType,
+        fileSizeBytes: validated.fileSizeBytes,
+        totalPages,
+      },
+      include: { uploader: { select: { fullName: true } } },
+    });
+
+    await recordAuditLog(tx, {
+      actorUserId: user.id,
+      action: "COURSE_MATERIAL_FILE_REPLACED",
+      entity: "course_material",
+      entityId: mat.id,
+      metadata: { courseId: existing.courseId, fileName: mat.fileName, kind: materialKind, totalPages },
+    });
+    return mat;
+  });
+
+  return {
+    id: updated.id,
+    courseId: updated.courseId,
+    title: updated.title,
+    description: updated.description,
+    kind: updated.kind,
+    fileName: updated.fileName,
+    mimeType: updated.mimeType,
+    fileSizeBytes: updated.fileSizeBytes,
+    totalPages: updated.totalPages,
+    isPublished: updated.isPublished,
+    uploadedByName: updated.uploader.fullName,
+    createdAt: updated.createdAt.toISOString(),
+    updatedAt: updated.updatedAt.toISOString(),
+    myProgress: null,
+    averageProgressPercent: 0,
+    studentsStartedCount: 0,
+  };
+}
+
 export async function deleteCourseMaterial(
   prisma: PrismaClient,
   config: AppConfig,
@@ -1147,6 +1248,7 @@ export async function deleteCourseMaterial(
   await assertCourseAccess(prisma, user, existing.courseId, "manage");
 
   await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "course_material", materialId);
     await tx.courseMaterial.delete({ where: { id: materialId } });
     await recordAuditLog(tx, {
       actorUserId: user.id,
@@ -1156,8 +1258,6 @@ export async function deleteCourseMaterial(
       metadata: { courseId: existing.courseId },
     });
   });
-
-  await safeUnlink(config.courseMaterialsDir, existing.storedPath);
   return { deleted: true, id: materialId };
 }
 
@@ -1178,18 +1278,31 @@ export async function resolveCourseMaterialFile(
     throw new AppError("FORBIDDEN", "This study material is not published.");
   }
 
-  const filePath = safeResolveUnderDir(config.courseMaterialsDir, material.storedPath);
-  try {
-    await fs.access(filePath);
-  } catch {
-    throw new AppError("NOT_FOUND", "Study material file not found on server.");
+  const stored = await findAttachmentByRecord(prisma, "course_material", materialId);
+  if (stored) {
+    return {
+      buffer: stored.buffer,
+      fileName: stored.fileName || material.fileName,
+      mimeType: stored.mimeType || material.mimeType,
+    };
   }
 
-  return {
-    filePath,
-    fileName: material.fileName,
-    mimeType: material.mimeType,
-  };
+  // Read-only fallback for pre-migration legacy files if still present on disk
+  if (material.storedPath && !material.storedPath.startsWith("db:")) {
+    try {
+      const filePath = safeResolveUnderDir(config.courseMaterialsDir, material.storedPath);
+      const buffer = await fs.readFile(filePath);
+      return {
+        buffer,
+        fileName: material.fileName,
+        mimeType: material.mimeType,
+      };
+    } catch {
+      // Fall through to NOT_FOUND
+    }
+  }
+
+  throw new AppError("NOT_FOUND", "Study material file not found.");
 }
 
 export async function recordMaterialPageProgress(
@@ -1327,24 +1440,35 @@ export async function uploadAssignmentHandoutPdf(
     throw new AppError("NOT_FOUND", "Assignment not found.");
   }
   await assertCourseAccess(prisma, user, activity.courseId, "manage");
-  validatePdfBuffer(params.originalName, params.mimeType, params.buffer, config.maxAssignmentPdfMb);
-
-  await fs.mkdir(config.assignmentsDir, { recursive: true });
-  const storedName = `handout-a${activity.id}-${crypto.randomBytes(12).toString("hex")}.pdf`;
-  const fullPath = safeResolveUnderDir(config.assignmentsDir, storedName);
-  await fs.writeFile(fullPath, params.buffer);
-
-  const oldPath = activity.attachmentStoredPath;
-  const safeOriginal = path.basename(params.originalName || storedName).slice(0, 250);
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "assignment_handout_pdf");
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: [".pdf"],
+    maxSizeMb,
+    label: "Assignment handout PDF",
+  });
+  const storageKey = generateAttachmentStorageKey(`handout-a${activity.id}`, validated.fileExtension);
 
   const updated = await prisma.$transaction(async (tx) => {
+    await replaceAttachmentForRecord(tx, {
+      module: "assignment_handout",
+      recordId: activity.id,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: user.id,
+    });
     const row = await tx.courseActivity.update({
       where: { id: activity.id },
       data: {
-        attachmentFileName: safeOriginal,
-        attachmentStoredPath: storedName,
-        attachmentSizeBytes: params.buffer.length,
-        attachmentMimeType: "application/pdf",
+        attachmentFileName: validated.fileName,
+        attachmentStoredPath: storageKey,
+        attachmentSizeBytes: validated.fileSizeBytes,
+        attachmentMimeType: validated.mimeType,
       },
     });
     await recordAuditLog(tx, {
@@ -1355,10 +1479,6 @@ export async function uploadAssignmentHandoutPdf(
     });
     return row;
   });
-
-  if (oldPath) {
-    await safeUnlink(config.assignmentsDir, oldPath);
-  }
 
   return {
     activityId: updated.id,
@@ -1378,21 +1498,18 @@ export async function removeAssignmentHandoutPdf(
     throw new AppError("NOT_FOUND", "Assignment not found.");
   }
   await assertCourseAccess(prisma, user, activity.courseId, "manage");
-  const oldPath = activity.attachmentStoredPath;
-
-  await prisma.courseActivity.update({
-    where: { id: activityId },
-    data: {
-      attachmentFileName: null,
-      attachmentStoredPath: null,
-      attachmentSizeBytes: null,
-      attachmentMimeType: null,
-    },
+  await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "assignment_handout", activityId);
+    await tx.courseActivity.update({
+      where: { id: activityId },
+      data: {
+        attachmentFileName: null,
+        attachmentStoredPath: null,
+        attachmentSizeBytes: null,
+        attachmentMimeType: null,
+      },
+    });
   });
-
-  if (oldPath) {
-    await safeUnlink(config.assignmentsDir, oldPath);
-  }
   return { removed: true, activityId };
 }
 
@@ -1412,16 +1529,31 @@ export async function resolveAssignmentHandoutFile(
     throw new AppError("FORBIDDEN", "This assignment is not published.");
   }
 
-  const filePath = safeResolveUnderDir(config.assignmentsDir, activity.attachmentStoredPath);
-  try {
-    await fs.access(filePath);
-  } catch {
-    throw new AppError("NOT_FOUND", "Assignment handout file missing on server.");
+  const stored = await findAttachmentByRecord(prisma, "assignment_handout", activityId);
+  if (stored) {
+    return {
+      buffer: stored.buffer,
+      fileName: stored.fileName || activity.attachmentFileName || "assignment-handout.pdf",
+      mimeType: stored.mimeType || activity.attachmentMimeType || "application/pdf",
+    };
   }
-  return {
-    filePath,
-    fileName: activity.attachmentFileName || "assignment-handout.pdf",
-  };
+
+  // Read-only fallback for pre-migration legacy files if still present on disk
+  if (activity.attachmentStoredPath && !activity.attachmentStoredPath.startsWith("db:")) {
+    try {
+      const filePath = safeResolveUnderDir(config.assignmentsDir, activity.attachmentStoredPath);
+      const buffer = await fs.readFile(filePath);
+      return {
+        buffer,
+        fileName: activity.attachmentFileName || "assignment-handout.pdf",
+        mimeType: activity.attachmentMimeType || "application/pdf",
+      };
+    } catch {
+      // Fall through to NOT_FOUND
+    }
+  }
+
+  throw new AppError("NOT_FOUND", "Assignment handout file not found.");
 }
 
 export async function submitAssignmentWithPdf(
@@ -1450,23 +1582,20 @@ export async function submitAssignmentWithPdf(
     );
   }
 
+  let validatedFile: ReturnType<typeof validateAttachmentFile> | null = null;
   let storedName: string | undefined;
-  let safeOriginal: string | undefined;
-  let fileSize: number | undefined;
 
   if (params.file) {
-    validatePdfBuffer(
-      params.file.originalName,
-      params.file.mimeType,
-      params.file.buffer,
-      config.maxAssignmentPdfMb
-    );
-    await fs.mkdir(config.assignmentsDir, { recursive: true });
-    storedName = `sub-a${activity.id}-u${student.id}-${crypto.randomBytes(10).toString("hex")}.pdf`;
-    const fullPath = safeResolveUnderDir(config.assignmentsDir, storedName);
-    await fs.writeFile(fullPath, params.file.buffer);
-    safeOriginal = path.basename(params.file.originalName || storedName).slice(0, 250);
-    fileSize = params.file.buffer.length;
+    const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "assignment_submission_pdf");
+    validatedFile = validateAttachmentFile({
+      originalName: params.file.originalName,
+      mimeType: params.file.mimeType,
+      buffer: params.file.buffer,
+      allowedExtensions: [".pdf"],
+      maxSizeMb,
+      label: "Submission PDF",
+    });
+    storedName = generateAttachmentStorageKey(`sub-a${activity.id}-u${student.id}`, validatedFile.fileExtension);
   }
 
   let isLate = false;
@@ -1478,11 +1607,6 @@ export async function submitAssignmentWithPdf(
   }
   const submissionStatus: SubmissionStatus = isLate ? "LateSubmission" : "Submitted";
 
-  const existing = await prisma.activitySubmission.findUnique({
-    where: { activityId_studentId: { activityId: activity.id, studentId: student.id } },
-  });
-  const oldPath = existing?.submissionStoredPath;
-
   const result = await prisma.$transaction(async (tx) => {
     const sub = await tx.activitySubmission.upsert({
       where: { activityId_studentId: { activityId: activity.id, studentId: student.id } },
@@ -1491,10 +1615,10 @@ export async function submitAssignmentWithPdf(
         studentId: student.id,
         answersJson: answers,
         writtenResponse: written,
-        submissionFileName: safeOriginal ?? null,
+        submissionFileName: validatedFile?.fileName ?? null,
         submissionStoredPath: storedName ?? null,
-        submissionSizeBytes: fileSize ?? null,
-        submissionMimeType: storedName ? "application/pdf" : null,
+        submissionSizeBytes: validatedFile?.fileSizeBytes ?? null,
+        submissionMimeType: validatedFile?.mimeType ?? null,
         isLate,
         status: submissionStatus,
         submittedAt: new Date(),
@@ -1502,12 +1626,12 @@ export async function submitAssignmentWithPdf(
       update: {
         answersJson: answers,
         writtenResponse: written,
-        ...(storedName
+        ...(validatedFile && storedName
           ? {
-              submissionFileName: safeOriginal,
+              submissionFileName: validatedFile.fileName,
               submissionStoredPath: storedName,
-              submissionSizeBytes: fileSize,
-              submissionMimeType: "application/pdf",
+              submissionSizeBytes: validatedFile.fileSizeBytes,
+              submissionMimeType: validatedFile.mimeType,
             }
           : {}),
         isLate,
@@ -1515,6 +1639,19 @@ export async function submitAssignmentWithPdf(
         submittedAt: new Date(),
       },
     });
+
+    if (validatedFile && storedName) {
+      await replaceAttachmentForRecord(tx, {
+        module: "assignment_submission",
+        recordId: sub.id,
+        storageKey: storedName,
+        fileName: validatedFile.fileName,
+        fileExtension: validatedFile.fileExtension,
+        mimeType: validatedFile.mimeType,
+        buffer: validatedFile.buffer,
+        uploadedBy: student.id,
+      });
+    }
 
     const totalPub = await tx.courseActivity.count({
       where: { courseId: activity.courseId, isPublished: true },
@@ -1547,10 +1684,6 @@ export async function submitAssignmentWithPdf(
     return sub;
   });
 
-  if (storedName && oldPath) {
-    await safeUnlink(config.assignmentsDir, oldPath);
-  }
-
   return {
     id: result.id,
     activityId: result.activityId,
@@ -1559,6 +1692,56 @@ export async function submitAssignmentWithPdf(
     writtenResponse: result.writtenResponse,
     submissionFileName: result.submissionFileName,
     submittedAt: result.submittedAt.toISOString(),
+  };
+}
+
+export async function removeSubmissionAttachment(
+  prisma: PrismaClient,
+  _config: AppConfig,
+  student: AuthenticatedUser,
+  activityId: number
+) {
+  const activity = await prisma.courseActivity.findUnique({ where: { id: activityId } });
+  if (!activity || !activity.isPublished) {
+    throw new AppError("NOT_FOUND", "Published assignment not found.");
+  }
+  await assertCourseAccess(prisma, student, activity.courseId, "read");
+
+  const existing = await prisma.activitySubmission.findUnique({
+    where: { activityId_studentId: { activityId, studentId: student.id } },
+  });
+  if (!existing || !existing.submissionFileName) {
+    throw new AppError("NOT_FOUND", "Submission attachment not found.");
+  }
+  if (existing.status === "Graded") {
+    throw new AppError("CONFLICT", "Cannot remove attachment from a graded submission.");
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "assignment_submission", existing.id);
+    const row = await tx.activitySubmission.update({
+      where: { id: existing.id },
+      data: {
+        submissionFileName: null,
+        submissionStoredPath: null,
+        submissionSizeBytes: null,
+        submissionMimeType: null,
+      },
+    });
+    await recordAuditLog(tx, {
+      actorUserId: student.id,
+      action: "ASSIGNMENT_SUBMISSION_FILE_REMOVED",
+      entity: "activity_submission",
+      entityId: existing.id,
+      metadata: { activityId },
+    });
+    return row;
+  });
+
+  return {
+    removed: true,
+    id: updated.id,
+    activityId: updated.activityId,
   };
 }
 
@@ -1591,14 +1774,29 @@ export async function resolveSubmissionPdfFile(
     }
   }
 
-  const filePath = safeResolveUnderDir(config.assignmentsDir, submission.submissionStoredPath);
-  try {
-    await fs.access(filePath);
-  } catch {
-    throw new AppError("NOT_FOUND", "Submission PDF file not found on server.");
+  const stored = await findAttachmentByRecord(prisma, "assignment_submission", submissionId);
+  if (stored) {
+    return {
+      buffer: stored.buffer,
+      fileName: stored.fileName || submission.submissionFileName || "student-submission.pdf",
+      mimeType: stored.mimeType || submission.submissionMimeType || "application/pdf",
+    };
   }
-  return {
-    filePath,
-    fileName: submission.submissionFileName || "student-submission.pdf",
-  };
+
+  // Read-only fallback for pre-migration legacy files if still present on disk
+  if (submission.submissionStoredPath && !submission.submissionStoredPath.startsWith("db:")) {
+    try {
+      const filePath = safeResolveUnderDir(config.assignmentsDir, submission.submissionStoredPath);
+      const buffer = await fs.readFile(filePath);
+      return {
+        buffer,
+        fileName: submission.submissionFileName || "student-submission.pdf",
+        mimeType: submission.submissionMimeType || "application/pdf",
+      };
+    } catch {
+      // Fall through to NOT_FOUND
+    }
+  }
+
+  throw new AppError("NOT_FOUND", "Submission PDF file not found.");
 }

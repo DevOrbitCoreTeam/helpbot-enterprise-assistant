@@ -23,7 +23,7 @@ export const LoginPage: React.FC = () => {
       navigate(redirect, { replace: true });
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Unable to sign in. Verify your credentials."
+        err instanceof Error ? err.message : "Unable to sign in. Please try again."
       );
     } finally {
       setSubmitting(false);

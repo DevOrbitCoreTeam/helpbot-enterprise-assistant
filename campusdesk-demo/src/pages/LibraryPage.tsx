@@ -1,8 +1,13 @@
-import React, { useEffect, useState } from "react";
+import { useFeedbackToast } from "../context/ToastContext";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import { DELETE_LIBRARY_BOOK_MUTATION, LIBRARY_BOOKS_QUERY } from "../graphql/operations";
-import { fetchLibraryPdfBlobUrl } from "../graphql/client";
+import { fetchLibraryPdfBlobUrl, fetchLibraryPdfBuffer } from "../graphql/client";
+import {
+  AttachmentPreviewModal,
+  type AttachmentPreviewTarget,
+} from "../components/AttachmentPreviewModal";
 import { useAuth } from "../context/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TableSkeleton } from "../components/Skeletons";
@@ -30,9 +35,10 @@ export const LibraryPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
-  const [viewingBook, setViewingBook] = useState<LibraryBookRow | null>(null);
-  const [viewerBlobUrl, setViewerBlobUrl] = useState<string | null>(null);
+  useFeedbackToast({ success: successMsg, error });
+  const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null);
   const [selectedBook, setSelectedBook] = useState<LibraryBookRow | null>(null);
+  const [busyBookId, setBusyBookId] = useState<number | null>(null);
   const [dialogError, setDialogError] = useState("");
 
   const { data, loading, error: queryError, refetch } = useQuery<{
@@ -51,37 +57,21 @@ export const LibraryPage: React.FC = () => {
     return false;
   };
 
-  useEffect(() => {
-    const handleKeydown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && viewingBook) {
-        closeViewer();
-      }
-    };
-    document.addEventListener("keydown", handleKeydown);
-    return () => document.removeEventListener("keydown", handleKeydown);
-  }, [viewingBook]);
-
-  const closeViewer = () => {
-    if (viewerBlobUrl) {
-      URL.revokeObjectURL(viewerBlobUrl);
-    }
-    setViewerBlobUrl(null);
-    setViewingBook(null);
-  };
-
-  const openViewer = async (book: LibraryBookRow) => {
+  const openViewer = (book: LibraryBookRow) => {
     setError("");
-    try {
-      const url = await fetchLibraryPdfBlobUrl(book.id, false);
-      setViewerBlobUrl(url);
-      setViewingBook(book);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load PDF.");
-    }
+    setPreviewTarget({
+      title: book.title,
+      fileName: book.fileName || `${book.title}.pdf`,
+      mimeType: "application/pdf",
+      loadBuffer: () => fetchLibraryPdfBuffer(book.id),
+      onDownload: () => handleDownload(book),
+    });
   };
 
   const handleDownload = async (book: LibraryBookRow) => {
+    if (busyBookId === book.id) return;
     setError("");
+    setBusyBookId(book.id);
     try {
       const url = await fetchLibraryPdfBlobUrl(book.id, true);
       const a = document.createElement("a");
@@ -93,6 +83,8 @@ export const LibraryPage: React.FC = () => {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to download PDF.");
+    } finally {
+      setBusyBookId(null);
     }
   };
 
@@ -203,9 +195,10 @@ export const LibraryPage: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-sm"
+                          disabled={busyBookId === b.id}
                           onClick={() => handleDownload(b)}
                         >
-                          Download
+                          {busyBookId === b.id ? "Downloading..." : "Download"}
                         </button>
                         {canEditLib && canManageBook(b) && (
                           <Link className="btn btn-sm" to={`/library/${b.id}/edit`}>
@@ -251,45 +244,10 @@ export const LibraryPage: React.FC = () => {
         }}
       />
 
-      {viewingBook && viewerBlobUrl && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={viewingBook.title}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeViewer();
-          }}
-        >
-          <div className="modal-card">
-            <div className="modal-header">
-              <div>
-                <strong>{viewingBook.title}</strong>
-                <span className="muted text-xs erp-inline-meta">{viewingBook.fileName}</span>
-              </div>
-              <div className="toolbar">
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => handleDownload(viewingBook)}
-                >
-                  Download PDF
-                </button>
-                <button type="button" className="btn btn-sm btn-primary" onClick={closeViewer}>
-                  Close
-                </button>
-              </div>
-            </div>
-            <div className="modal-body">
-              <iframe
-                className="pdf-frame"
-                src={viewerBlobUrl}
-                title={viewingBook.title}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      <AttachmentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 };

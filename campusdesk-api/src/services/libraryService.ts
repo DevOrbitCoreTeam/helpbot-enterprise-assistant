@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -6,7 +5,15 @@ import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import { AppError } from "../security/errors.js";
 import type { AuthenticatedUser } from "../security/session.js";
+import {
+  deleteAttachmentsForRecord,
+  findAttachmentByRecord,
+  generateAttachmentStorageKey,
+  replaceAttachmentForRecord,
+  validateAttachmentFile,
+} from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
+import { getEffectiveUploadLimitMb } from "./uploadLimitService.js";
 
 const libraryUpdateSchema = z.object({
   title: z.string().trim().min(2).max(200).optional(),
@@ -76,28 +83,16 @@ export async function storeUploadedLibraryPdf(
   if (cleanTitle.length < 2) {
     throw new AppError("BAD_USER_INPUT", "Title must be at least 2 characters.");
   }
-  const safeBaseName = path.basename(params.originalName || "document.pdf");
-  if (!safeBaseName.toLowerCase().endsWith(".pdf")) {
-    throw new AppError("BAD_USER_INPUT", "Only PDF (.pdf) documents are allowed in the Academic Library.");
-  }
-  if (!params.buffer || params.buffer.length === 0) {
-    throw new AppError("BAD_USER_INPUT", "Uploaded PDF file is empty.");
-  }
-  const maxBytes = config.maxPdfMb * 1024 * 1024;
-  if (params.buffer.length > maxBytes) {
-    throw new AppError("BAD_USER_INPUT", `PDF file exceeds maximum size of ${config.maxPdfMb} MB.`, 413);
-  }
-  if (!params.buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
-    throw new AppError("BAD_USER_INPUT", "Invalid PDF file content. File signature must begin with %PDF-.");
-  }
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "library_pdf");
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    buffer: params.buffer,
+    allowedExtensions: [".pdf"],
+    maxSizeMb,
+    label: "Library PDF",
+  });
 
-  await fs.mkdir(config.libraryUploadsDir, { recursive: true });
-  const storedFileName = `${crypto.randomBytes(16).toString("hex")}.pdf`;
-  const targetPath = path.resolve(config.libraryUploadsDir, storedFileName);
-  if (!targetPath.startsWith(path.resolve(config.libraryUploadsDir) + path.sep)) {
-    throw new AppError("BAD_USER_INPUT", "Invalid storage path.");
-  }
-  await fs.writeFile(targetPath, params.buffer);
+  const storageKey = generateAttachmentStorageKey("library", validated.fileExtension);
 
   const created = await prisma.$transaction(async (tx) => {
     const book = await tx.libraryBook.create({
@@ -106,16 +101,26 @@ export async function storeUploadedLibraryPdf(
         description: params.description.trim(),
         subject: params.subject.trim() || "General",
         departmentId: actor.departmentId ?? null,
-        fileName: safeBaseName,
-        storedPath: storedFileName,
-        fileSizeBytes: params.buffer.length,
-        mimeType: "application/pdf",
+        fileName: validated.fileName,
+        storedPath: storageKey,
+        fileSizeBytes: validated.fileSizeBytes,
+        mimeType: validated.mimeType,
         uploadedBy: actor.id,
       },
       include: {
         uploader: { select: { fullName: true } },
         department: { select: { name: true } },
       },
+    });
+    await replaceAttachmentForRecord(tx, {
+      module: "library",
+      recordId: book.id,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: actor.id,
     });
     await recordAuditLog(tx, {
       actorUserId: actor.id,
@@ -192,6 +197,94 @@ export async function updateLibraryBook(
   };
 }
 
+export async function replaceLibraryBookFile(
+  prisma: PrismaClient,
+  config: AppConfig,
+  actor: AuthenticatedUser,
+  bookId: number,
+  params: {
+    originalName: string;
+    mimeType?: string;
+    buffer: Buffer;
+  }
+) {
+  const existing = await prisma.libraryBook.findUnique({ where: { id: bookId } });
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Library material not found.");
+  }
+  if (actor.role === "student") {
+    throw new AppError("FORBIDDEN", "Students cannot modify library materials.");
+  }
+  if (actor.role === "professor" && existing.uploadedBy !== actor.id) {
+    throw new AppError("FORBIDDEN", "You can only replace files for materials you uploaded.");
+  }
+
+  const maxSizeMb = await getEffectiveUploadLimitMb(prisma, config, "library_pdf");
+  const validated = validateAttachmentFile({
+    originalName: params.originalName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+    allowedExtensions: [".pdf"],
+    maxSizeMb,
+    label: "Library PDF",
+  });
+
+  const storageKey = generateAttachmentStorageKey(`library-${bookId}`, validated.fileExtension);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await replaceAttachmentForRecord(tx, {
+      module: "library",
+      recordId: bookId,
+      storageKey,
+      fileName: validated.fileName,
+      fileExtension: validated.fileExtension,
+      mimeType: validated.mimeType,
+      buffer: validated.buffer,
+      uploadedBy: actor.id,
+    });
+
+    const book = await tx.libraryBook.update({
+      where: { id: bookId },
+      data: {
+        fileName: validated.fileName,
+        storedPath: storageKey,
+        fileSizeBytes: validated.fileSizeBytes,
+        mimeType: validated.mimeType,
+      },
+      include: {
+        uploader: { select: { fullName: true } },
+        department: { select: { name: true } },
+      },
+    });
+
+    await recordAuditLog(tx, {
+      actorUserId: actor.id,
+      action: "LIBRARY_BOOK_FILE_REPLACED",
+      entity: "library_book",
+      entityId: book.id,
+      metadata: { title: book.title, fileName: book.fileName, fileSizeBytes: book.fileSizeBytes },
+    });
+
+    return book;
+  });
+
+  return {
+    id: updated.id,
+    title: updated.title,
+    description: updated.description,
+    subject: updated.subject,
+    departmentId: updated.departmentId,
+    departmentName: updated.department?.name ?? null,
+    fileName: updated.fileName,
+    fileSizeBytes: updated.fileSizeBytes,
+    mimeType: updated.mimeType,
+    uploadedBy: updated.uploadedBy,
+    uploadedByName: updated.uploader.fullName,
+    createdAt: updated.createdAt.toISOString(),
+    updatedAt: updated.updatedAt.toISOString(),
+  };
+}
+
 export async function deleteLibraryBook(
   prisma: PrismaClient,
   config: AppConfig,
@@ -207,6 +300,7 @@ export async function deleteLibraryBook(
   }
 
   await prisma.$transaction(async (tx) => {
+    await deleteAttachmentsForRecord(tx, "library", bookId);
     await tx.libraryBook.delete({ where: { id: bookId } });
     await recordAuditLog(tx, {
       actorUserId: actor.id,
@@ -217,12 +311,6 @@ export async function deleteLibraryBook(
     });
   });
 
-  const baseDir = path.resolve(config.libraryUploadsDir);
-  const filePath = path.resolve(baseDir, existing.storedPath);
-  if (filePath.startsWith(baseDir + path.sep)) {
-    await fs.unlink(filePath).catch(() => undefined);
-  }
-
   return { deleted: true, id: bookId };
 }
 
@@ -230,20 +318,38 @@ export async function resolveLibraryBookFile(
   prisma: PrismaClient,
   config: AppConfig,
   bookId: number
-): Promise<{ filePath: string; fileName: string }> {
+): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
   const existing = await prisma.libraryBook.findUnique({ where: { id: bookId } });
   if (!existing) {
     throw new AppError("NOT_FOUND", "Library material not found.");
   }
-  const baseDir = path.resolve(config.libraryUploadsDir);
-  const filePath = path.resolve(baseDir, existing.storedPath);
-  if (!filePath.startsWith(baseDir + path.sep)) {
-    throw new AppError("FORBIDDEN", "Invalid file path.");
+
+  const stored = await findAttachmentByRecord(prisma, "library", bookId);
+  if (stored) {
+    return {
+      buffer: stored.buffer,
+      fileName: stored.fileName || existing.fileName,
+      mimeType: stored.mimeType || existing.mimeType || "application/pdf",
+    };
   }
-  try {
-    await fs.access(filePath);
-  } catch {
-    throw new AppError("NOT_FOUND", "Stored PDF file is missing on server.");
+
+  // Read-only fallback for pre-migration legacy files if still present on disk
+  if (existing.storedPath && !existing.storedPath.startsWith("db:")) {
+    const baseDir = path.resolve(config.libraryUploadsDir);
+    const filePath = path.resolve(baseDir, existing.storedPath);
+    if (filePath.startsWith(baseDir + path.sep)) {
+      try {
+        const buffer = await fs.readFile(filePath);
+        return {
+          buffer,
+          fileName: existing.fileName,
+          mimeType: existing.mimeType || "application/pdf",
+        };
+      } catch {
+        // Fall through to NOT_FOUND
+      }
+    }
   }
-  return { filePath, fileName: existing.fileName };
+
+  throw new AppError("NOT_FOUND", "Stored PDF file is not available.");
 }

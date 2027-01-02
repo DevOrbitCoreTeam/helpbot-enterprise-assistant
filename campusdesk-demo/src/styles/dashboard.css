@@ -743,3 +743,115 @@
     padding-bottom: 96px;
   }
 }
+
+/* --- Role Dashboard Extensions (HOD, Professor, Super Admin, Custom) --- */
+.dash-services-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.dash-services-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dash-feed-icon.type-notice {
+  background: var(--erp-success-bg);
+  color: var(--erp-success-text);
+}
+
+.dash-perf-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dash-perf-stat {
+  padding: 13px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--erp-border-subtle);
+  background: var(--erp-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dash-perf-stat-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--erp-text-muted);
+}
+
+.dash-perf-stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--erp-text-primary);
+}
+
+.dash-perf-stat-value.tone-success {
+  color: var(--erp-success-text);
+}
+
+.dash-perf-stat-value.tone-danger {
+  color: var(--erp-danger-text);
+}
+
+.dash-perf-stat-value.tone-brand {
+  color: var(--erp-primary);
+}
+
+.dash-perf-stat-meta {
+  font-size: 12px;
+  color: var(--erp-text-secondary);
+}
+
+.dash-perf-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dash-perf-bar-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dash-perf-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--erp-text-secondary);
+}
+
+.dash-perf-bar-head strong {
+  color: var(--erp-text-primary);
+}
+
+.dash-progress-fill.tone-danger {
+  background: var(--erp-danger-text);
+}
+
+@media (max-width: 1200px) {
+  .dash-services-grid.cols-3,
+  .dash-services-grid.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .dash-perf-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .dash-services-grid.cols-3,
+  .dash-services-grid.cols-4 {
+    grid-template-columns: 1fr;
+  }
+}

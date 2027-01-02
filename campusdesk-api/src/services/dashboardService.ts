@@ -207,6 +207,10 @@ export async function getNotifications(
 
 export async function getDashboardSummary(prisma: PrismaClient, user: AuthenticatedUser) {
   if (user.role === "hod" || user.role === "super_admin" || user.isSuperAdmin || user.role === "custom") {
+    const now = new Date();
+    const isScopedHod = user.role === "hod" && !user.isSuperAdmin && Boolean(user.departmentId);
+    const deptFilter = isScopedHod && user.departmentId ? { departmentId: user.departmentId } : {};
+
     const [
       totalStudents,
       totalProfessors,
@@ -217,22 +221,256 @@ export async function getDashboardSummary(prisma: PrismaClient, user: Authentica
       publishedExams,
       examAttempts,
       feeAgg,
+      totalDepartments,
+      totalUserTypes,
+      activeUsersCount,
+      libraryBookCount,
+      registrationProgressAgg,
+      evaluatedAttempts,
+      coursesList,
+      recentSubmissions,
+      recentExams,
+      recentApprovals,
+      recentBooks,
     ] = await Promise.all([
-      prisma.user.count({ where: { role: "student" } }),
-      prisma.user.count({ where: { role: "professor" } }),
-      prisma.course.count(),
-      prisma.studentProfile.count({ where: { status: "Submitted" } }),
-      prisma.professorProfile.count({ where: { status: "Submitted" } }),
-      prisma.courseRegistration.count(),
-      prisma.examination.count({ where: { isPublished: true } }),
-      prisma.examAttempt.count(),
+      prisma.user.count({ where: { role: "student", ...deptFilter } }),
+      prisma.user.count({ where: { role: "professor", ...deptFilter } }),
+      prisma.course.count({ where: deptFilter }),
+      prisma.studentProfile.count({
+        where: { status: "Submitted", ...(isScopedHod && user.departmentId ? { user: { departmentId: user.departmentId } } : {}) },
+      }),
+      prisma.professorProfile.count({
+        where: { status: "Submitted", ...(isScopedHod && user.departmentId ? { user: { departmentId: user.departmentId } } : {}) },
+      }),
+      prisma.courseRegistration.count({
+        where: isScopedHod && user.departmentId ? { course: { departmentId: user.departmentId } } : {},
+      }),
+      prisma.examination.count({
+        where: { isPublished: true, ...(isScopedHod && user.departmentId ? { course: { departmentId: user.departmentId } } : {}) },
+      }),
+      prisma.examAttempt.count({
+        where: isScopedHod && user.departmentId ? { exam: { course: { departmentId: user.departmentId } } } : {},
+      }),
       prisma.feeAssignment.aggregate({
+        where: isScopedHod && user.departmentId ? { student: { departmentId: user.departmentId } } : {},
         _sum: { amount: true, paidAmount: true },
+      }),
+      prisma.department.count(),
+      prisma.userType.count({ where: { isActive: true } }),
+      prisma.user.count({ where: { isActive: true, ...deptFilter } }),
+      prisma.libraryBook.count({ where: deptFilter }),
+      prisma.courseRegistration.aggregate({
+        where: isScopedHod && user.departmentId ? { course: { departmentId: user.departmentId } } : {},
+        _avg: { progressPercent: true },
+      }),
+      prisma.examAttempt.findMany({
+        where: {
+          status: "Evaluated",
+          ...(isScopedHod && user.departmentId ? { exam: { course: { departmentId: user.departmentId } } } : {}),
+        },
+        select: { totalScore: true, maxScore: true },
+      }),
+      prisma.course.findMany({
+        where: deptFilter,
+        orderBy: { updatedAt: "desc" },
+        take: 6,
+        include: {
+          professor: { select: { fullName: true } },
+          department: { select: { name: true } },
+          registrations: { select: { progressPercent: true } },
+          activities: {
+            select: {
+              id: true,
+              submissions: {
+                where: { status: "Submitted" },
+                select: { id: true },
+              },
+            },
+          },
+        },
+      }),
+      prisma.activitySubmission.findMany({
+        where: isScopedHod && user.departmentId ? { activity: { course: { departmentId: user.departmentId } } } : {},
+        orderBy: { submittedAt: "desc" },
+        take: 4,
+        include: {
+          student: { select: { fullName: true } },
+          activity: {
+            select: {
+              title: true,
+              course: { select: { id: true, code: true } },
+            },
+          },
+        },
+      }),
+      prisma.examination.findMany({
+        where: isScopedHod && user.departmentId ? { course: { departmentId: user.departmentId } } : {},
+        orderBy: { updatedAt: "desc" },
+        take: 4,
+        include: {
+          course: { select: { code: true } },
+        },
+      }),
+      prisma.profileApprovalHistory.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 3,
+        include: {
+          actor: { select: { fullName: true } },
+        },
+      }),
+      prisma.libraryBook.findMany({
+        where: deptFilter,
+        orderBy: { createdAt: "desc" },
+        take: 3,
+        select: {
+          id: true,
+          title: true,
+          subject: true,
+          createdAt: true,
+        },
       }),
     ]);
 
     const totalAssigned = Number(feeAgg._sum.amount ?? 0);
     const totalCollected = Number(feeAgg._sum.paidAmount ?? 0);
+    const feeCollectionPercent =
+      totalAssigned > 0 ? Math.min(100, Math.round((totalCollected / totalAssigned) * 100)) : 100;
+
+    const avgRegProgress = Math.max(
+      0,
+      Math.min(100, Math.round(Number(registrationProgressAgg._avg.progressPercent ?? 0)))
+    );
+
+    const validEvaluated = evaluatedAttempts.filter((a) => Number(a.maxScore) > 0);
+    let overallPercent = avgRegProgress;
+    let passedPercent = avgRegProgress;
+    let failedPercent = 0;
+
+    if (validEvaluated.length > 0) {
+      const scorePercents = validEvaluated.map((a) =>
+        Math.min(100, Math.round((Number(a.totalScore) / Number(a.maxScore)) * 100))
+      );
+      overallPercent = Math.round(
+        scorePercents.reduce((sum, pct) => sum + pct, 0) / scorePercents.length
+      );
+      const passedCount = scorePercents.filter((pct) => pct >= 40).length;
+      passedPercent = Math.round((passedCount / validEvaluated.length) * 100);
+      failedPercent = Math.max(0, 100 - passedPercent);
+    }
+
+    const courses = coursesList.map((course) => {
+      const enrolled = course.registrations.length;
+      const avgCourseProg =
+        enrolled > 0
+          ? Math.round(
+              course.registrations.reduce((s, r) => s + r.progressPercent, 0) / enrolled
+            )
+          : 0;
+      const pendingRev = course.activities.reduce((s, a) => s + a.submissions.length, 0);
+      return {
+        id: course.id,
+        code: course.code,
+        name: course.name,
+        professorName: course.professor.fullName,
+        departmentName: course.department?.name ?? null,
+        academicYear: course.academicYear,
+        duration: course.duration,
+        enrolledStudents: enrolled,
+        activityCount: course.activities.length,
+        pendingReviews: pendingRev,
+        averageProgress: avgCourseProg,
+      };
+    });
+
+    interface FeedSortEntry {
+      sortMs: number;
+      item: {
+        id: string;
+        type: string;
+        title: string;
+        subtitle: string | null;
+        timestampLabel: string;
+        category: string;
+        priority: string;
+        statusLabel: string;
+        route: string;
+      };
+    }
+
+    const activityEntries: FeedSortEntry[] = [];
+
+    for (const sub of recentSubmissions) {
+      activityEntries.push({
+        sortMs: sub.submittedAt.getTime(),
+        item: {
+          id: `sub-${sub.id}`,
+          type: "assignment",
+          title: `Assignment Submitted — ${sub.activity.course.code}`,
+          subtitle: `${sub.student.fullName} • ${sub.activity.title}`,
+          timestampLabel: formatDateTimeLabel(sub.submittedAt),
+          category: "Coursework",
+          priority: sub.status === "Submitted" ? "high" : "normal",
+          statusLabel: sub.status === "Graded" ? "Graded" : "Submitted",
+          route: `/courses/${sub.activity.course.id}`,
+        },
+      });
+    }
+
+    for (const exam of recentExams) {
+      const isResult = exam.resultsPublished;
+      const ts = isResult ? exam.updatedAt : exam.createdAt;
+      activityEntries.push({
+        sortMs: ts.getTime(),
+        item: {
+          id: `exam-${exam.id}`,
+          type: "exam",
+          title: isResult ? `Result Published — ${exam.title}` : `Exam Scheduled — ${exam.title}`,
+          subtitle: `${exam.course.code} • Starts ${formatDateTimeLabel(exam.startAt)}`,
+          timestampLabel: formatDateTimeLabel(ts),
+          category: "Examination",
+          priority: isResult || now.getTime() < exam.endAt.getTime() ? "high" : "normal",
+          statusLabel: isResult ? "Published" : exam.isPublished ? "Scheduled" : "Draft",
+          route: "/exams",
+        },
+      });
+    }
+
+    for (const hist of recentApprovals) {
+      activityEntries.push({
+        sortMs: hist.createdAt.getTime(),
+        item: {
+          id: `approval-${hist.id}`,
+          type: "profile",
+          title: `${hist.profileType === "professor" ? "Faculty" : "Student"} Profile ${hist.action}`,
+          subtitle: hist.actor?.fullName ? `Updated by ${hist.actor.fullName}` : "Profile verification queue",
+          timestampLabel: formatDateTimeLabel(hist.createdAt),
+          category: "Approvals",
+          priority: hist.action === "Submitted" ? "high" : "normal",
+          statusLabel: hist.action,
+          route: "/approvals",
+        },
+      });
+    }
+
+    for (const book of recentBooks) {
+      activityEntries.push({
+        sortMs: book.createdAt.getTime(),
+        item: {
+          id: `lib-${book.id}`,
+          type: "notice",
+          title: `New Library Resource — ${book.title}`,
+          subtitle: book.subject,
+          timestampLabel: formatDateTimeLabel(book.createdAt),
+          category: "Library",
+          priority: "normal",
+          statusLabel: "Added",
+          route: "/library",
+        },
+      });
+    }
+
+    activityEntries.sort((a, b) => b.sortMs - a.sortMs);
+    const recentActivities = activityEntries.slice(0, 6).map((e) => e.item);
 
     return {
       role: user.role,
@@ -250,41 +488,254 @@ export async function getDashboardSummary(prisma: PrismaClient, user: Authentica
         outstandingFees: Number(Math.max(0, totalAssigned - totalCollected).toFixed(2)),
       },
       studentDashboard: null,
+      hodDashboard: {
+        departmentName: user.departmentName ?? (user.isSuperAdmin || user.role === "super_admin" ? "All Departments" : null),
+        departmentCode: user.departmentCode ?? null,
+        totalDepartments,
+        totalUserTypes,
+        activeUsersCount,
+        libraryBookCount,
+        attendanceRatePercent: avgRegProgress,
+        performance: {
+          overallPercent,
+          passedPercent,
+          failedPercent,
+          evaluatedAttempts: validEvaluated.length,
+          feeCollectionPercent,
+          activeCourseCount: totalCourses,
+        },
+        recentActivities,
+        courses,
+      },
+      professorDashboard: null,
     };
   }
 
   if (user.role === "professor") {
-    const [assignedCourses, enrolledStudentsRows, pendingActivityReviews, managedExams, profProfile] =
-      await Promise.all([
-        prisma.course.count({ where: { professorId: user.id } }),
-        prisma.courseRegistration.findMany({
-          where: { course: { professorId: user.id } },
-          distinct: ["studentId"],
-          select: { studentId: true },
-        }),
-        prisma.activitySubmission.count({
-          where: {
-            status: "Submitted",
-            activity: { course: { professorId: user.id } },
+    const now = new Date();
+    const [
+      profCourses,
+      enrolledStudentsRows,
+      pendingActivityReviews,
+      gradedSubmissions,
+      totalSubmissions,
+      managedExamsList,
+      profProfile,
+      libraryBookCount,
+      recentPendingSubs,
+    ] = await Promise.all([
+      prisma.course.findMany({
+        where: { professorId: user.id },
+        orderBy: { updatedAt: "desc" },
+        include: {
+          department: { select: { name: true } },
+          registrations: { select: { progressPercent: true } },
+          activities: {
+            where: { isPublished: true },
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              title: true,
+              deadline: true,
+              createdAt: true,
+              submissions: {
+                where: { status: "Submitted" },
+                select: { id: true },
+              },
+            },
           },
-        }),
-        prisma.examination.count({ where: { createdBy: user.id } }),
-        prisma.professorProfile.findUnique({
-          where: { userId: user.id },
-          select: { status: true },
-        }),
-      ]);
+        },
+      }),
+      prisma.courseRegistration.findMany({
+        where: { course: { professorId: user.id } },
+        distinct: ["studentId"],
+        select: { studentId: true },
+      }),
+      prisma.activitySubmission.count({
+        where: {
+          status: "Submitted",
+          activity: { course: { professorId: user.id } },
+        },
+      }),
+      prisma.activitySubmission.count({
+        where: {
+          status: "Graded",
+          activity: { course: { professorId: user.id } },
+        },
+      }),
+      prisma.activitySubmission.count({
+        where: {
+          activity: { course: { professorId: user.id } },
+        },
+      }),
+      prisma.examination.findMany({
+        where: { createdBy: user.id },
+        orderBy: { startAt: "asc" },
+        include: {
+          course: { select: { id: true, code: true, name: true, academicYear: true } },
+          attempts: {
+            where: { status: "Submitted" },
+            select: { id: true },
+          },
+        },
+      }),
+      prisma.professorProfile.findUnique({
+        where: { userId: user.id },
+        select: { status: true },
+      }),
+      prisma.libraryBook.count(),
+      prisma.activitySubmission.findMany({
+        where: {
+          activity: { course: { professorId: user.id } },
+        },
+        orderBy: { submittedAt: "desc" },
+        take: 5,
+        include: {
+          student: { select: { fullName: true } },
+          activity: {
+            select: {
+              title: true,
+              course: { select: { id: true, code: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const myCourses = profCourses.map((course) => {
+      const enrolled = course.registrations.length;
+      const avgProg =
+        enrolled > 0
+          ? Math.round(
+              course.registrations.reduce((s, r) => s + r.progressPercent, 0) / enrolled
+            )
+          : 0;
+      const pendingRev = course.activities.reduce((s, a) => s + a.submissions.length, 0);
+      return {
+        id: course.id,
+        code: course.code,
+        name: course.name,
+        professorName: user.fullName,
+        departmentName: course.department?.name ?? user.departmentName ?? null,
+        academicYear: course.academicYear,
+        duration: course.duration,
+        enrolledStudents: enrolled,
+        activityCount: course.activities.length,
+        pendingReviews: pendingRev,
+        averageProgress: avgProg,
+      };
+    });
+
+    interface ProfFeedSortEntry {
+      sortMs: number;
+      item: {
+        id: string;
+        type: string;
+        title: string;
+        subtitle: string | null;
+        timestampLabel: string;
+        category: string;
+        priority: string;
+        statusLabel: string;
+        route: string;
+      };
+    }
+
+    const upcomingEntries: ProfFeedSortEntry[] = [];
+
+    // Upcoming or active examinations created by this professor
+    for (const exam of managedExamsList) {
+      if (exam.endAt.getTime() < now.getTime() && exam.attempts.length === 0) continue;
+      const isOpenNow =
+        now.getTime() >= exam.startAt.getTime() && now.getTime() <= exam.endAt.getTime();
+      const needsEval = exam.attempts.length > 0;
+      upcomingEntries.push({
+        sortMs: exam.startAt.getTime(),
+        item: {
+          id: `prof-exam-${exam.id}`,
+          type: "exam",
+          title: `${exam.course.code}: ${exam.title}`,
+          subtitle: `${exam.course.academicYear} • ${exam.durationMinutes} min exam`,
+          timestampLabel: formatDateTimeLabel(exam.startAt),
+          category: exam.course.code,
+          priority: isOpenNow || needsEval ? "high" : "normal",
+          statusLabel: needsEval
+            ? `${exam.attempts.length} to grade`
+            : isOpenNow
+              ? "Live Now"
+              : exam.isPublished
+                ? "Scheduled"
+                : "Draft",
+          route: needsEval ? `/exams/${exam.id}/evaluate` : "/exams",
+        },
+      });
+    }
+
+    // Course activity deadlines across professor's courses
+    for (const course of profCourses) {
+      for (const act of course.activities.slice(0, 3)) {
+        const parsedDue = parseOptionalDate(act.deadline);
+        upcomingEntries.push({
+          sortMs: parsedDue ? parsedDue.getTime() : act.createdAt.getTime() + SEVEN_DAYS_MS,
+          item: {
+            id: `prof-act-${act.id}`,
+            type: "assignment",
+            title: `${course.code}: ${act.title}`,
+            subtitle: `${course.academicYear} • ${course.duration}`,
+            timestampLabel: parsedDue
+              ? formatDateTimeLabel(parsedDue)
+              : act.deadline || formatShortDate(act.createdAt),
+            category: course.code,
+            priority: act.submissions.length > 0 ? "high" : "normal",
+            statusLabel:
+              act.submissions.length > 0
+                ? `${act.submissions.length} pending`
+                : "Active Class",
+            route: `/courses/${course.id}`,
+          },
+        });
+      }
+    }
+
+    upcomingEntries.sort((a, b) => a.sortMs - b.sortMs);
+    const upcomingClasses = upcomingEntries.slice(0, 5).map((e) => e.item);
+
+    const recentUpdates = recentPendingSubs.map((sub) => ({
+      id: `prof-sub-${sub.id}`,
+      type: "assignment",
+      title: `${sub.student.fullName} submitted ${sub.activity.title}`,
+      subtitle: `${sub.activity.course.code} • ${sub.status === "Graded" ? "Reviewed" : "Awaiting marks"}`,
+      timestampLabel: formatDateTimeLabel(sub.submittedAt),
+      category: sub.activity.course.code,
+      priority: sub.status === "Submitted" ? "high" : "normal",
+      statusLabel: sub.status === "Graded" ? "Graded" : "Review",
+      route: `/courses/${sub.activity.course.id}`,
+    }));
+
+    const profileStatus = profProfile?.status ?? "Draft";
 
     return {
       role: "professor" as const,
-      profileStatus: profProfile?.status ?? "Draft",
+      profileStatus,
       metrics: {
-        assignedCourses,
+        assignedCourses: profCourses.length,
         enrolledStudents: enrolledStudentsRows.length,
         pendingActivityReviews,
-        managedExams,
+        managedExams: managedExamsList.length,
       },
       studentDashboard: null,
+      hodDashboard: null,
+      professorDashboard: {
+        profileStatus,
+        academicYear: myCourses[0]?.academicYear ?? null,
+        departmentName: user.departmentName ?? myCourses[0]?.departmentName ?? null,
+        gradedSubmissions,
+        totalSubmissions,
+        libraryBookCount,
+        upcomingClasses,
+        recentUpdates,
+        myCourses,
+      },
     };
   }
 
@@ -833,5 +1284,7 @@ export async function getDashboardSummary(prisma: PrismaClient, user: Authentica
       upcomingItems,
       announcements,
     },
+    hodDashboard: null,
+    professorDashboard: null,
   };
 }

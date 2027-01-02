@@ -1,3 +1,4 @@
+import { useFeedbackToast, useToast } from "../context/ToastContext";
 import React, { useState } from "react";
 import { useMutation } from "@apollo/client";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -37,7 +38,9 @@ export const CreateUserTypeModal: React.FC<CreateUserTypeModalProps> = ({
 }) => {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const toast = useToast();
   const [errorMessage, setErrorMessage] = useState("");
+  useFeedbackToast({ error: errorMessage });
 
   const [createUserType, { loading }] = useMutation<{
     createUserType: CreatedUserType;
@@ -73,6 +76,7 @@ export const CreateUserTypeModal: React.FC<CreateUserTypeModalProps> = ({
         const created = data.createUserType;
         setName("");
         setDescription("");
+        toast.success(`User type "${created.name}" created.`);
         onCreated(created);
       }
     } catch (err) {

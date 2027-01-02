@@ -1,3 +1,4 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
@@ -21,6 +22,7 @@ import {
   uploadProfilePhoto,
 } from "../graphql/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { useUploadLimits } from "../hooks/useUploadLimits";
 import { ProfileSkeleton } from "../components/Skeletons";
 import { StudentIdCardModal } from "../components/StudentIdCardModal";
 import {
@@ -47,9 +49,12 @@ export const ProfilePage: React.FC = () => {
   });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { getLimitMb } = useUploadLimits();
+  const profilePhotoMaxMb = getLimitMb("profile_photo");
 
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [dialogError, setDialogError] = useState("");
 
@@ -57,6 +62,7 @@ export const ProfilePage: React.FC = () => {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [photoStatusMsg, setPhotoStatusMsg] = useState("");
+  const [removePhotoDialogOpen, setRemovePhotoDialogOpen] = useState(false);
 
   // Student ID Card modal state
   const [idCardOpen, setIdCardOpen] = useState(false);
@@ -122,7 +128,7 @@ export const ProfilePage: React.FC = () => {
     setPhotoError("");
     setPhotoStatusMsg("");
 
-    const validationError = validateProfilePhotoFile(file);
+    const validationError = validateProfilePhotoFile(file, profilePhotoMaxMb);
     if (validationError) {
       setPhotoError(validationError);
       return;
@@ -149,6 +155,8 @@ export const ProfilePage: React.FC = () => {
       await removeProfilePhoto();
       await refetch();
       setPhotoStatusMsg("");
+      setRemovePhotoDialogOpen(false);
+      setSuccessMsg("Profile photo removed.");
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : "Failed to remove profile photo.");
     } finally {
@@ -303,12 +311,17 @@ export const ProfilePage: React.FC = () => {
                         type="button"
                         className="profile-remove-btn"
                         disabled={photoBusy}
-                        onClick={handleRemovePhoto}
+                        onClick={() => setRemovePhotoDialogOpen(true)}
                       >
                         Remove
                       </button>
                     )}
                   </div>
+                )}
+                {profile.isEditable && profilePhotoMaxMb !== null && (
+                  <span className="upload-limit-hint" data-testid="profile-photo-limit-hint">
+                    Maximum allowed file size: {profilePhotoMaxMb} MB
+                  </span>
                 )}
 
                 <p className="profile-photo-helper">
@@ -825,6 +838,21 @@ export const ProfilePage: React.FC = () => {
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={removePhotoDialogOpen}
+        title="Remove Profile Photo"
+        description="Are you sure you want to remove your profile photo? Your profile details will remain intact."
+        confirmLabel="Remove Photo"
+        cancelLabel="Cancel"
+        loadingText="Removing..."
+        danger
+        busy={photoBusy}
+        onConfirm={handleRemovePhoto}
+        onCancel={() => {
+          if (!photoBusy) setRemovePhotoDialogOpen(false);
+        }}
+      />
 
       <ConfirmDialog
         open={submitDialogOpen}

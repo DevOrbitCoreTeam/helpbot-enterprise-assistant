@@ -80,3 +80,20 @@ export function requireSuperAdmin(user: AuthenticatedUser | null): Authenticated
   }
   return user;
 }
+
+/**
+ * Determines whether the authenticated user is permitted to access records across
+ * multiple departments based on the User Access Matrix.
+ *
+ * - Super Admin: always unrestricted across all departments.
+ * - Built-in Student, Professor, and HOD accounts: strictly scoped to their assigned department.
+ * - Custom / other user types: controlled by the `departments.view_all` permission in the matrix.
+ */
+export function canAccessAllDepartments(user: AuthenticatedUser | null): boolean {
+  if (!user) return false;
+  if (isSuperAdminUser(user)) return true;
+  if (user.role === "student" || user.role === "professor" || user.role === "hod") {
+    return false;
+  }
+  return hasPermission(user, "departments.view_all");
+}

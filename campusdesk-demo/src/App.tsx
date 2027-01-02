@@ -1,11 +1,14 @@
+import { NavigationProvider } from "./context/NavigationContext";
 import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ApolloProvider } from "@apollo/client";
 import { apolloClient } from "./graphql/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ToastProvider } from "./context/ToastContext";
 import { Layout } from "./components/Layout";
 import { AppShellSkeleton, LoginSkeleton } from "./components/Skeletons";
 import { AccessControlPage } from "./pages/AccessControlPage";
+import { ManageFileSizesPanel } from "./components/ManageFileSizesPanel";
 import { AccessDeniedPage } from "./pages/AccessDeniedPage";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -19,6 +22,8 @@ import { CourseFormPage } from "./pages/CourseFormPage";
 import { CourseDetailPage } from "./pages/CourseDetailPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LibraryFormPage } from "./pages/LibraryFormPage";
+import { NoticeBoardPage } from "./pages/NoticeBoardPage";
+import { NoticeFormPage } from "./pages/NoticeFormPage";
 import { FeesPage } from "./pages/FeesPage";
 import { FeeFormPage } from "./pages/FeeFormPage";
 import { DemoPaymentPage } from "./pages/DemoPaymentPage";
@@ -27,6 +32,9 @@ import { ExamFormPage } from "./pages/ExamFormPage";
 import { ExamAttemptPage } from "./pages/ExamAttemptPage";
 import { ExamEvaluatePage } from "./pages/ExamEvaluatePage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ChangePasswordPage } from "./pages/ChangePasswordPage";
+import { HelpSupportPage } from "./pages/HelpSupportPage";
+import { AboutPage } from "./pages/AboutPage";
 import { isSuperAdminSubject, userHasPermission } from "./utils/permissions";
 
 const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -74,6 +82,7 @@ const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 export const AppRoutes: React.FC = () => (
+  <NavigationProvider>
   <Routes>
     <Route
       path="/login"
@@ -90,7 +99,11 @@ export const AppRoutes: React.FC = () => (
         </RequireAuth>
       }
     >
+      <Route path="/settings" element={<Navigate to="/settings/general" replace />} />
       <Route path="/settings/:section" element={<SettingsPage />} />
+      <Route path="/change-password" element={<ChangePasswordPage />} />
+      <Route path="/help-support" element={<HelpSupportPage />} />
+      <Route path="/about" element={<AboutPage />} />
       <Route
         path="/dashboard"
         element={
@@ -121,6 +134,14 @@ export const AppRoutes: React.FC = () => (
         element={
           <RequirePermission permission="access_control.manage" superAdminOnly>
             <AccessControlPage />
+          </RequirePermission>
+        }
+      />
+      <Route
+        path="/access-control/file-sizes"
+        element={
+          <RequirePermission permission="access_control.manage" superAdminOnly>
+            <ManageFileSizesPanel />
           </RequirePermission>
         }
       />
@@ -187,6 +208,31 @@ export const AppRoutes: React.FC = () => (
         element={
           <RequirePermission permission="courses.view">
             <CourseDetailPage />
+          </RequirePermission>
+        }
+      />
+
+      <Route
+        path="/notices"
+        element={
+          <RequirePermission permission="notices.view">
+            <NoticeBoardPage />
+          </RequirePermission>
+        }
+      />
+      <Route
+        path="/notices/new"
+        element={
+          <RequirePermission permission="notices.create">
+            <NoticeFormPage />
+          </RequirePermission>
+        }
+      />
+      <Route
+        path="/notices/:id/edit"
+        element={
+          <RequirePermission permission="notices.edit">
+            <NoticeFormPage />
           </RequirePermission>
         }
       />
@@ -292,14 +338,17 @@ export const AppRoutes: React.FC = () => (
     </Route>
     <Route path="*" element={<Navigate to="/dashboard" replace />} />
   </Routes>
+  </NavigationProvider>
 );
 
 export const App: React.FC = () => (
   <ApolloProvider client={apolloClient}>
     <BrowserRouter>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </ToastProvider>
     </BrowserRouter>
   </ApolloProvider>
 );

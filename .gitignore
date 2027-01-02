@@ -51,3 +51,18 @@ Thumbs.db
 *.sqlite3
 *.db-shm
 *.db-wal
+
+# Development Logs
+.dev-logs/
+*.out.log
+
+# Development Process IDs
+.dev-pids/
+*.pid
+
+# Development Logs
+.dev-logs/
+.dev-pids/
+
+.dev-logs/
+.dev-pids/

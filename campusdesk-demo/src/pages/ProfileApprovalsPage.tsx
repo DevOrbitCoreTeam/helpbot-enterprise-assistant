@@ -1,3 +1,4 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import {
@@ -34,6 +35,7 @@ export const ProfileApprovalsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState("");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
   const [activeDialog, setActiveDialog] = useState<{
     action: "reject" | "reopen";
     profile: ProfileReviewRow;

@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "../security/errors.js";
 import type { AuthenticatedUser } from "../security/session.js";
+import { deleteAttachmentsForRecords } from "./attachmentService.js";
 import { recordAuditLog } from "./auditService.js";
 import { getEffectiveHierarchyScope } from "./lmsService.js";
 
@@ -532,13 +533,30 @@ export async function deleteCourse(
   assertCourseWriteScope(actor, existing, "delete this course");
 
   try {
-    await prisma.course.delete({ where: { id: courseId } });
-    await recordAuditLog(prisma, {
-      actorUserId: actor.id,
-      action: "COURSE_DELETED",
-      entity: "course",
-      entityId: courseId,
-      metadata: { code: existing.code },
+    await prisma.$transaction(async (tx) => {
+      const [materials, activities] = await Promise.all([
+        tx.courseMaterial.findMany({ where: { courseId }, select: { id: true } }),
+        tx.courseActivity.findMany({
+          where: { courseId },
+          select: { id: true, submissions: { select: { id: true } } },
+        }),
+      ]);
+      const materialIds = materials.map((m) => m.id);
+      const activityIds = activities.map((a) => a.id);
+      const submissionIds = activities.flatMap((a) => a.submissions.map((s) => s.id));
+
+      await deleteAttachmentsForRecords(tx, "course_material", materialIds);
+      await deleteAttachmentsForRecords(tx, "assignment_handout", activityIds);
+      await deleteAttachmentsForRecords(tx, "assignment_submission", submissionIds);
+
+      await tx.course.delete({ where: { id: courseId } });
+      await recordAuditLog(tx, {
+        actorUserId: actor.id,
+        action: "COURSE_DELETED",
+        entity: "course",
+        entityId: courseId,
+        metadata: { code: existing.code },
+      });
     });
     return { deleted: true, id: courseId };
   } catch (err) {

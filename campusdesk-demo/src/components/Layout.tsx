@@ -1,5 +1,10 @@
+import { useAppNavigation } from "../context/NavigationContext";
+import { SafeNavLink } from "./SafeNavLink";
+import { isSettingsUtilityRoute } from "../utils/navigation";
+import { useToast } from "../context/ToastContext";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { ArrowLeft, Settings } from "lucide-react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@apollo/client";
 import { useAuth } from "../context/AuthContext";
 import { NOTIFICATIONS_QUERY } from "../graphql/operations";
@@ -9,6 +14,8 @@ import {
   markNotificationRead,
 } from "../services/notificationState";
 import { isSuperAdminSubject, userHasPermission } from "../utils/permissions";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { GlobalSearch } from "./GlobalSearch";
 
 interface NavItem {
   path: string;
@@ -71,6 +78,14 @@ const NAV_ITEMS: NavItem[] = [
     legacyRoles: ["super_admin", "hod", "professor", "student"],
   },
   {
+    path: "/notices",
+    moduleId: "notices",
+    pageTitle: "Notice Board",
+    navSubtitle: "Announcements & Circulars",
+    requiredPermission: "notices.view",
+    legacyRoles: ["super_admin", "hod", "professor", "student"],
+  },
+  {
     path: "/library",
     moduleId: "library",
     pageTitle: "Academic Library",
@@ -98,6 +113,10 @@ const NAV_ITEMS: NavItem[] = [
 
 function resolvePageTitle(pathname: string): string {
   if (pathname === "/dashboard") return "Dashboard";
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) return "Settings";
+  if (pathname === "/change-password") return "Change Password";
+  if (pathname === "/help-support") return "Help & Support";
+  if (pathname === "/about") return "About CampusDesk";
   if (pathname === "/profile/edit") return "Edit Profile";
   if (pathname === "/profile") return "My Profile";
   if (pathname === "/users/new") return "Create User Account";
@@ -111,6 +130,9 @@ function resolvePageTitle(pathname: string): string {
   if (pathname === "/courses") return "Courses";
   if (pathname === "/library/upload") return "Upload Library PDF";
   if (/^\/library\/[^/]+\/edit$/.test(pathname)) return "Edit Library Material";
+  if (pathname === "/notices/new") return "Publish Notice";
+  if (/^\/notices\/[^/]+\/edit$/.test(pathname)) return "Edit Notice";
+  if (pathname === "/notices") return "Notice Board";
   if (pathname === "/library") return "Academic Library";
   if (pathname === "/fees/new") return "Assign Student Fee";
   if (/^\/fees\/[^/]+\/edit$/.test(pathname)) return "Edit Fee Assignment";
@@ -177,6 +199,14 @@ function renderNavIcon(moduleId: string): React.ReactNode {
       </svg>
     );
   }
+  if (moduleId === "notices") {
+    return (
+      <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 11l18-5v12L3 14v-3z" />
+        <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+      </svg>
+    );
+  }
   if (moduleId === "library") {
     return (
       <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -212,10 +242,23 @@ import {
 
 export const Layout: React.FC = () => {
   const { user, logout } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
+  const {
+    showBackButton,
+    goBack,
+    navigateSafely,
+    currentFullPath,
+    pendingBackConfirm,
+    confirmDiscardAndGoBack,
+    cancelDiscardAndStay,
+  } = useAppNavigation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(user?.id));
   const [settingsPreferences, setSettingsPreferences] = useState<SettingsPreferences>(() =>
     user ? loadSettingsPreferences(user.id, user.role) : DEFAULT_SETTINGS_PREFERENCES
@@ -244,6 +287,7 @@ export const Layout: React.FC = () => {
 
   useEffect(() => {
     setShowNotifications(false);
+    setShowSettingsMenu(false);
     setMobileNavOpen(false);
   }, [location.pathname]);
 
@@ -252,11 +296,13 @@ export const Layout: React.FC = () => {
       if (!headerControlsRef.current) return;
       if (!headerControlsRef.current.contains(event.target as Node)) {
         setShowNotifications(false);
+        setShowSettingsMenu(false);
       }
     };
     const handleGlobalKeydown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setShowNotifications(false);
+        setShowSettingsMenu(false);
         setMobileNavOpen(false);
       }
     };
@@ -291,6 +337,14 @@ export const Layout: React.FC = () => {
       ? "Student"
       : "Custom");
 
+  const profileInitials = (user.fullName || "Authenticated User")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+  const profileSubtitle = `${roleLabel} Portal • ${user.departmentName || "CampusDesk Institution"}`;
+
   const visibleNavItems = NAV_ITEMS.filter((item) => {
     if (item.superAdminOnly && !isSuperAdmin) return false;
     if (isSuperAdmin) return true;
@@ -304,6 +358,7 @@ export const Layout: React.FC = () => {
   const unreadNotifications = notifications.filter((n) => !readIds.has(n.id));
 
   const toggleNotifications = () => {
+    setShowSettingsMenu(false);
     const next = !showNotifications;
     setShowNotifications(next);
     if (next && canViewNotifications) {
@@ -315,15 +370,27 @@ export const Layout: React.FC = () => {
     setReadIds(markNotificationRead(user.id, readIds, notification.id));
     setShowNotifications(false);
     if (notification.route) {
-      navigate(notification.route);
+      navigateSafely(notification.route);
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
+    setShowSettingsMenu(false);
     setShowNotifications(false);
     setMobileNavOpen(false);
-    await logout();
-    navigate("/login", { replace: true });
+    setShowLogoutConfirm(true);
+  };
+
+  const confirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+      setShowLogoutConfirm(false);
+      toast.success("You have been logged out successfully.");
+      navigate("/login", { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   return (
@@ -366,7 +433,7 @@ export const Layout: React.FC = () => {
           <ul className="nav-list">
             {visibleNavItems.map((item) => (
               <li key={item.path}>
-                <NavLink
+                <SafeNavLink
                   className={({ isActive }) =>
                     `nav-link ${isActive ? "router-link-active" : ""}`
                   }
@@ -378,7 +445,7 @@ export const Layout: React.FC = () => {
                     <span className="nav-link-title">{item.pageTitle}</span>
                     <small>{item.navSubtitle}</small>
                   </span>
-                </NavLink>
+                </SafeNavLink>
               </li>
             ))}
           </ul>
@@ -407,11 +474,26 @@ export const Layout: React.FC = () => {
               </svg>
             </button>
 
+            {showBackButton && (
+              <button
+                type="button"
+                className="header-back-btn"
+                onClick={goBack}
+                aria-label="Go back"
+                title="Go back"
+              >
+                <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
+                <span className="header-back-label">Back</span>
+              </button>
+            )}
+
             <div className="header-meta">
               <span className="header-breadcrumb">CampusDesk ERP / {pageTitle}</span>
               <h2>{pageTitle}</h2>
             </div>
           </div>
+
+          <GlobalSearch />
 
           <div ref={headerControlsRef} className="header-controls">
             {/* Notifications Menu */}
@@ -470,28 +552,78 @@ export const Layout: React.FC = () => {
               </div>
             )}
 
-            <NavLink className="header-icon-btn settings-gear-btn" to="/settings/general" aria-label="Settings" title="Settings">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.6 2.77-.08-.03a1.7 1.7 0 0 0-1.8.25l-.07.05h-3.2l-.02-.08a1.7 1.7 0 0 0-1.27-1.27l-.08-.02-1.6-2.77.06-.06A1.7 1.7 0 0 0 10.5 14l-.03-.08v-3.2l.08-.02a1.7 1.7 0 0 0 1.27-1.27l.02-.08h3.2l.07.05a1.7 1.7 0 0 0 1.8.25l.08-.03 1.6 2.77-.06.06A1.7 1.7 0 0 0 19.4 15Z" />
-                <path d="M8.6 9a1.7 1.7 0 0 0-.34-1.88L8.2 7.06l1.6-2.77.08.03a1.7 1.7 0 0 0 1.8-.25l.07-.05h3.2l.02.08a1.7 1.7 0 0 0 1.27 1.27l.08.02 1.6 2.77-.06.06A1.7 1.7 0 0 0 17.5 10l.03.08v3.2l-.08.02a1.7 1.7 0 0 0-1.27 1.27l-.02.08h-3.2l-.07-.05a1.7 1.7 0 0 0-1.8-.25l-.08.03-1.6-2.77.06-.06A1.7 1.7 0 0 0 8.6 9Z" />
-              </svg>
-            </NavLink>
+            <div className="header-menu-anchor">
+              <button
+                type="button"
+                className={`header-icon-btn settings-gear-btn ${showSettingsMenu ? "active" : ""}`}
+                aria-label="Open settings menu"
+                aria-expanded={showSettingsMenu}
+                onClick={() => {
+                  setShowNotifications(false);
+                  setShowSettingsMenu((open) => !open);
+                }}
+              >
+                <Settings size={16} strokeWidth={1.8} aria-hidden="true" />
+              </button>
 
-            {/* Direct Log Out Button */}
-            <button
-              type="button"
-              className="user-menu-btn header-logout-btn"
-              aria-label="Log Out"
-              onClick={handleLogout}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              <span>Log Out</span>
-            </button>
+              {showSettingsMenu && (
+                <div className="header-popover settings-menu" role="menu" aria-label="User settings">
+                  <div className="settings-profile-header">
+                    <span className="settings-profile-avatar">{profileInitials}</span>
+                    <div className="settings-profile-meta">
+                      <strong>{user.fullName || "Authenticated User"}</strong>
+                      <span>{profileSubtitle}</span>
+                    </div>
+                  </div>
+                  <div className="settings-menu-divider" />
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/settings/general"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
+                    <Settings size={16} strokeWidth={1.8} aria-hidden="true" />
+                    <span>Settings</span>
+                  </SafeNavLink>
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/change-password"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                    <span>Change Password</span>
+                  </SafeNavLink>
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/help-support"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><path d="M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z" /><path d="M17 20c-1 1-2 2-5 2" /></svg>
+                    <span>Help &amp; Support</span>
+                  </SafeNavLink>
+                  <SafeNavLink
+                    className="settings-menu-item"
+                    to="/about"
+                    state={isSettingsUtilityRoute(location.pathname) ? undefined : { returnTo: currentFullPath }}
+                    role="menuitem"
+                    onClick={() => setShowSettingsMenu(false)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><line x1="12" y1="11" x2="12" y2="16" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+                    <span>About CampusDesk</span>
+                  </SafeNavLink>
+                  <div className="settings-menu-divider" />
+                  <button type="button" className="settings-menu-item settings-menu-signout" role="menuitem" onClick={handleLogout}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -499,6 +631,32 @@ export const Layout: React.FC = () => {
           <Outlet context={{ preferences: settingsPreferences, onPreferencesChange: handlePreferencesChange }} />
         </main>
       </div>
+
+      <ConfirmDialog
+        open={showLogoutConfirm}
+        title="Confirm Logout"
+        description="Are you sure you want to log out?"
+        confirmLabel="Yes, Logout"
+        cancelLabel="Cancel"
+        loadingText="Logging out..."
+        danger
+        busy={loggingOut}
+        onConfirm={confirmLogout}
+        onCancel={() => {
+          if (!loggingOut) setShowLogoutConfirm(false);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingBackConfirm}
+        title="Discard unsaved changes?"
+        description="You have unsaved changes on this page. Leaving now will discard them."
+        confirmLabel="Discard & Go Back"
+        cancelLabel="Stay"
+        danger
+        onConfirm={confirmDiscardAndGoBack}
+        onCancel={cancelDiscardAndStay}
+      />
     </div>
   );
 };

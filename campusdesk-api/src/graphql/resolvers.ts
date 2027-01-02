@@ -26,6 +26,7 @@ import * as departmentService from "../services/departmentService.js";
 import * as examService from "../services/examService.js";
 import * as feeService from "../services/feeService.js";
 import * as libraryService from "../services/libraryService.js";
+import * as noticeService from "../services/noticeService.js";
 import * as lmsService from "../services/lmsService.js";
 import * as profileService from "../services/profileService.js";
 import * as userService from "../services/userService.js";
@@ -63,8 +64,8 @@ export const resolvers = {
     },
 
     departments: (_: unknown, __: unknown, ctx: GraphQLContext) => {
-      requireAuth(ctx.user);
-      return departmentService.listDepartments(ctx.prisma);
+      const actor = requireAuth(ctx.user);
+      return departmentService.listDepartments(ctx.prisma, actor);
     },
 
     notifications: (_: unknown, __: unknown, ctx: GraphQLContext) => {
@@ -201,6 +202,26 @@ export const resolvers = {
       return libraryService.listLibraryBooks(ctx.prisma, args);
     },
 
+    notices: (
+      _: unknown,
+      args: {
+        category?: string | null;
+        departmentId?: number | null;
+        search?: string | null;
+        pinnedOnly?: boolean | null;
+        includeExpired?: boolean | null;
+      },
+      ctx: GraphQLContext
+    ) => {
+      const actor = requirePermission(ctx.user, "notices.view");
+      return noticeService.listNotices(ctx.prisma, actor, args);
+    },
+
+    notice: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
+      const actor = requirePermission(ctx.user, "notices.view");
+      return noticeService.getNoticeById(ctx.prisma, actor, args.id);
+    },
+
     feesDashboard: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       const u = requirePermission(ctx.user, "fees.view");
       return feeService.listFees(ctx.prisma, u);
@@ -302,6 +323,20 @@ export const resolvers = {
       await revokeSession(ctx.prisma, u.rawToken, ctx.config);
       clearSessionCookie(ctx.res, ctx.config);
       return { loggedOut: true };
+    },
+
+    changeMyPassword: async (
+      _: unknown,
+      args: { currentPassword: string; newPassword: string },
+      ctx: GraphQLContext
+    ) => {
+      const actor = requireAuth(ctx.user);
+      const result = await userService.changeMyPassword(ctx.prisma, actor, {
+        currentPassword: args.currentPassword,
+        newPassword: args.newPassword,
+      });
+      clearSessionCookie(ctx.res, ctx.config);
+      return result;
     },
 
     createDepartment: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
@@ -518,6 +553,21 @@ export const resolvers = {
     deleteLibraryBook: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
       const actor = requirePermission(ctx.user, "library.delete");
       return libraryService.deleteLibraryBook(ctx.prisma, ctx.config, actor, args.id);
+    },
+
+    createNotice: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {
+      const actor = requirePermission(ctx.user, "notices.create");
+      return noticeService.createNotice(ctx.prisma, actor, args.input);
+    },
+
+    updateNotice: (_: unknown, args: { id: number; input: unknown }, ctx: GraphQLContext) => {
+      const actor = requirePermission(ctx.user, "notices.edit");
+      return noticeService.updateNotice(ctx.prisma, actor, args.id, args.input);
+    },
+
+    deleteNotice: (_: unknown, args: { id: number }, ctx: GraphQLContext) => {
+      const actor = requirePermission(ctx.user, "notices.delete");
+      return noticeService.deleteNotice(ctx.prisma, ctx.config, actor, args.id);
     },
 
     createFeeAssignment: (_: unknown, args: { input: unknown }, ctx: GraphQLContext) => {

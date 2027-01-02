@@ -1,5 +1,6 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ExamAttemptSkeleton } from "../components/Skeletons";
@@ -46,6 +47,7 @@ export const ExamAttemptPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [dialogError, setDialogError] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -160,9 +162,6 @@ export const ExamAttemptPage: React.FC = () => {
                 Duration: {exam.durationMinutes} min · {questions.length} Questions
               </p>
             </div>
-            <Link className="btn btn-sm" to="/exams">
-              Back to Exams
-            </Link>
           </div>
 
           {exam.instructions && <p className="notice-box">{exam.instructions}</p>}

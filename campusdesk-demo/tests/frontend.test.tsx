@@ -48,7 +48,15 @@ import {
 
 
 const mockAuthState: {
-  user: { id: number; role: "hod" | "professor" | "student"; fullName: string; username: string } | null;
+  user: {
+    id: number;
+    role: "super_admin" | "hod" | "professor" | "student" | "custom";
+    fullName: string;
+    username: string;
+    isSuperAdmin?: boolean;
+    userTypeName?: string;
+    permissions?: string[];
+  } | null;
   loading: boolean;
 } = {
   user: { id: 3, role: "student", fullName: "Maya Chen", username: "stu.mayachen" },
@@ -587,6 +595,8 @@ describe("CampusDesk React Frontend", () => {
                   },
                 ],
               },
+              hodDashboard: null,
+              professorDashboard: null,
             },
           },
         },
@@ -614,7 +624,8 @@ describe("CampusDesk React Frontend", () => {
     expect(screen.queryByText(/View Full Calendar/i)).toBeNull();
   });
 
-  it("preserves Professor and HOD dashboards without regressions", async () => {
+  it("renders enhanced Professor, HOD, Super Admin, and permission-scoped Custom dashboards", async () => {
+    // 1. Professor Dashboard
     mockAuthState.user = {
       id: 2,
       role: "professor",
@@ -660,13 +671,63 @@ describe("CampusDesk React Frontend", () => {
                 paidReceiptCount: null,
               },
               studentDashboard: null,
+              hodDashboard: null,
+              professorDashboard: {
+                profileStatus: "Approved",
+                academicYear: "2026-2027",
+                departmentName: "Computer Science",
+                gradedSubmissions: 15,
+                totalSubmissions: 20,
+                libraryBookCount: 8,
+                upcomingClasses: [
+                  {
+                    id: "prof-exam-1",
+                    type: "exam",
+                    title: "CS201: Mid-Term Assessment",
+                    subtitle: "2026-2027 • 60 min exam",
+                    timestampLabel: "Nov 12, 10:00 AM",
+                    category: "CS201",
+                    priority: "high",
+                    statusLabel: "Scheduled",
+                    route: "/exams",
+                  },
+                ],
+                recentUpdates: [
+                  {
+                    id: "prof-sub-1",
+                    type: "assignment",
+                    title: "Maya Chen submitted Lab 2",
+                    subtitle: "CS201 • Awaiting marks",
+                    timestampLabel: "Oct 14, 2:30 PM",
+                    category: "CS201",
+                    priority: "high",
+                    statusLabel: "Review",
+                    route: "/courses/10",
+                  },
+                ],
+                myCourses: [
+                  {
+                    id: 10,
+                    code: "CS201",
+                    name: "Data Structures & Algorithms",
+                    professorName: "Prof. Marcus Navarro",
+                    departmentName: "Computer Science",
+                    academicYear: "2026-2027",
+                    duration: "16 Weeks",
+                    enrolledStudents: 24,
+                    activityCount: 4,
+                    pendingReviews: 3,
+                    averageProgress: 65,
+                  },
+                ],
+              },
             },
           },
         },
       },
     ];
 
-    render(
+    const profRender = render(
       <MockedProvider mocks={profMocks} addTypename={false}>
         <MemoryRouter>
           <DashboardPage />
@@ -674,10 +735,17 @@ describe("CampusDesk React Frontend", () => {
       </MockedProvider>
     );
 
-    expect(await screen.findByText("Faculty Actions")).toBeInTheDocument();
-    expect(screen.getByText("Assigned Courses")).toBeInTheDocument();
+    expect(await screen.findByText("Assigned Courses")).toBeInTheDocument();
     expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByText("Take Attendance")).toBeInTheDocument();
+    expect(screen.getByText("Create Assignment")).toBeInTheDocument();
+    expect(screen.getByText("Upcoming Classes")).toBeInTheDocument();
+    expect(screen.getByText("CS201: Mid-Term Assessment")).toBeInTheDocument();
+    expect(screen.getByText("CS201: Data Structures & Algorithms")).toBeInTheDocument();
+    expect(screen.getByText("Maya Chen submitted Lab 2")).toBeInTheDocument();
+    profRender.unmount();
 
+    // 2. HOD Dashboard
     mockAuthState.user = {
       id: 1,
       role: "hod",
@@ -723,13 +791,59 @@ describe("CampusDesk React Frontend", () => {
                 paidReceiptCount: null,
               },
               studentDashboard: null,
+              professorDashboard: null,
+              hodDashboard: {
+                departmentName: "Computer Science & Engineering",
+                departmentCode: "CSE",
+                totalDepartments: 4,
+                totalUserTypes: 5,
+                activeUsersCount: 140,
+                libraryBookCount: 22,
+                attendanceRatePercent: 84,
+                performance: {
+                  overallPercent: 82,
+                  passedPercent: 91,
+                  failedPercent: 9,
+                  evaluatedAttempts: 45,
+                  feeCollectionPercent: 84,
+                  activeCourseCount: 24,
+                },
+                recentActivities: [
+                  {
+                    id: "act-1",
+                    type: "exam",
+                    title: "Result Published — CS201 Midterm",
+                    subtitle: "CS201 • Starts Nov 12",
+                    timestampLabel: "Nov 15, 4:00 PM",
+                    category: "Examination",
+                    priority: "high",
+                    statusLabel: "Published",
+                    route: "/exams",
+                  },
+                ],
+                courses: [
+                  {
+                    id: 10,
+                    code: "CS201",
+                    name: "Data Structures & Algorithms",
+                    professorName: "Prof. Marcus Navarro",
+                    departmentName: "Computer Science & Engineering",
+                    academicYear: "2026-2027",
+                    duration: "16 Weeks",
+                    enrolledStudents: 24,
+                    activityCount: 4,
+                    pendingReviews: 2,
+                    averageProgress: 74,
+                  },
+                ],
+              },
             },
           },
         },
       },
     ];
 
-    render(
+    const hodRender = render(
       <MockedProvider mocks={hodMocks} addTypename={false}>
         <MemoryRouter>
           <DashboardPage />
@@ -737,7 +851,90 @@ describe("CampusDesk React Frontend", () => {
       </MockedProvider>
     );
 
-    expect(await screen.findByText("Administrative Operations")).toBeInTheDocument();
+    expect(await screen.findByText("Department Overview")).toBeInTheDocument();
     expect(screen.getByText("120")).toBeInTheDocument();
+    expect(screen.getByText("Attendance Rate")).toBeInTheDocument();
+    expect(screen.getByText("Department Performance")).toBeInTheDocument();
+    expect(screen.getByText("9%")).toBeInTheDocument();
+    expect(screen.getByText("Department Activities")).toBeInTheDocument();
+    expect(screen.getByText("Result Published — CS201 Midterm")).toBeInTheDocument();
+    expect(screen.getByText("Manage Faculty")).toBeInTheDocument();
+    expect(screen.getByText("Department Settings")).toBeInTheDocument();
+    hodRender.unmount();
+
+    // 3. Super Admin Dashboard
+    mockAuthState.user = {
+      id: 99,
+      role: "super_admin",
+      isSuperAdmin: true,
+      fullName: "System Administrator",
+      username: "super.admin",
+    };
+
+    const adminMocks = [
+      {
+        request: { query: DASHBOARD_SUMMARY_QUERY },
+        result: {
+          data: {
+            dashboardSummary: {
+              ...hodMocks[0].result.data.dashboardSummary,
+              role: "super_admin",
+            },
+          },
+        },
+      },
+    ];
+
+    const adminRender = render(
+      <MockedProvider mocks={adminMocks} addTypename={false}>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </MockedProvider>
+    );
+
+    expect(await screen.findByText("Platform Administration")).toBeInTheDocument();
+    expect(screen.getByText("Access Control")).toBeInTheDocument();
+    expect(screen.getByText("Institution Performance")).toBeInTheDocument();
+    adminRender.unmount();
+
+    // 4. Custom Role Dashboard (strictly permission-scoped)
+    mockAuthState.user = {
+      id: 77,
+      role: "custom",
+      isSuperAdmin: false,
+      userTypeName: "Librarian",
+      fullName: "Rita Sharma",
+      username: "lib.rita",
+      permissions: ["dashboard.view", "library.view", "profile.view"],
+    };
+
+    const customMocks = [
+      {
+        request: { query: DASHBOARD_SUMMARY_QUERY },
+        result: {
+          data: {
+            dashboardSummary: {
+              ...hodMocks[0].result.data.dashboardSummary,
+              role: "custom",
+            },
+          },
+        },
+      },
+    ];
+
+    render(
+      <MockedProvider mocks={customMocks} addTypename={false}>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </MockedProvider>
+    );
+
+    expect(await screen.findByText("Academic Library")).toBeInTheDocument();
+    expect(screen.getByText("22 Titles")).toBeInTheDocument();
+    // Unauthorized modules must NOT appear for this custom role
+    expect(screen.queryByText("Fee Management")).toBeNull();
+    expect(screen.queryByText("Access Control")).toBeNull();
   });
 });

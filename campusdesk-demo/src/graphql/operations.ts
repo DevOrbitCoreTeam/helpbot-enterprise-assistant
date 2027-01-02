@@ -56,6 +56,18 @@ export const LOGOUT_MUTATION = gql`
   }
 `;
 
+export const CHANGE_MY_PASSWORD_MUTATION = gql`
+  mutation ChangeMyPassword($currentPassword: String!, $newPassword: String!) {
+    changeMyPassword(
+      currentPassword: $currentPassword
+      newPassword: $newPassword
+    ) {
+      changed
+      userId
+    }
+  }
+`;
+
 export const DEPARTMENTS_QUERY = gql`
   query Departments {
     departments {
@@ -224,6 +236,90 @@ export const DASHBOARD_SUMMARY_QUERY = gql`
           category
           priority
           route
+        }
+      }
+      hodDashboard {
+        departmentName
+        departmentCode
+        totalDepartments
+        totalUserTypes
+        activeUsersCount
+        libraryBookCount
+        attendanceRatePercent
+        performance {
+          overallPercent
+          passedPercent
+          failedPercent
+          evaluatedAttempts
+          feeCollectionPercent
+          activeCourseCount
+        }
+        recentActivities {
+          id
+          type
+          title
+          subtitle
+          timestampLabel
+          category
+          priority
+          statusLabel
+          route
+        }
+        courses {
+          id
+          code
+          name
+          professorName
+          departmentName
+          academicYear
+          duration
+          enrolledStudents
+          activityCount
+          pendingReviews
+          averageProgress
+        }
+      }
+      professorDashboard {
+        profileStatus
+        academicYear
+        departmentName
+        gradedSubmissions
+        totalSubmissions
+        libraryBookCount
+        upcomingClasses {
+          id
+          type
+          title
+          subtitle
+          timestampLabel
+          category
+          priority
+          statusLabel
+          route
+        }
+        recentUpdates {
+          id
+          type
+          title
+          subtitle
+          timestampLabel
+          category
+          priority
+          statusLabel
+          route
+        }
+        myCourses {
+          id
+          code
+          name
+          professorName
+          departmentName
+          academicYear
+          duration
+          enrolledStudents
+          activityCount
+          pendingReviews
+          averageProgress
         }
       }
     }
@@ -1294,6 +1390,109 @@ export const RECORD_MATERIAL_PAGE_PROGRESS_MUTATION = gql`
       progressPercent
       status
       lastViewedAt
+    }
+  }
+`;
+
+export const NOTICES_QUERY = gql`
+  query Notices(
+    $category: String
+    $departmentId: Int
+    $search: String
+    $pinnedOnly: Boolean
+    $includeExpired: Boolean
+  ) {
+    notices(
+      category: $category
+      departmentId: $departmentId
+      search: $search
+      pinnedOnly: $pinnedOnly
+      includeExpired: $includeExpired
+    ) {
+      id
+      title
+      description
+      category
+      targetAudience
+      departmentId
+      departmentName
+      courseId
+      courseCode
+      courseName
+      isPinned
+      isExpired
+      publishedAt
+      expiresAt
+      attachmentName
+      attachmentMime
+      attachmentBytes
+      createdBy
+      createdByName
+      createdByRole
+      canManage
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const NOTICE_QUERY = gql`
+  query Notice($id: Int!) {
+    notice(id: $id) {
+      id
+      title
+      description
+      category
+      targetAudience
+      departmentId
+      departmentName
+      courseId
+      courseCode
+      courseName
+      isPinned
+      isExpired
+      publishedAt
+      expiresAt
+      attachmentName
+      attachmentMime
+      attachmentBytes
+      createdBy
+      createdByName
+      createdByRole
+      canManage
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const CREATE_NOTICE_MUTATION = gql`
+  mutation CreateNotice($input: NoticeCreateInput!) {
+    createNotice(input: $input) {
+      id
+      title
+      category
+      isPinned
+    }
+  }
+`;
+
+export const UPDATE_NOTICE_MUTATION = gql`
+  mutation UpdateNotice($id: Int!, $input: NoticeUpdateInput!) {
+    updateNotice(id: $id, input: $input) {
+      id
+      title
+      category
+      isPinned
+    }
+  }
+`;
+
+export const DELETE_NOTICE_MUTATION = gql`
+  mutation DeleteNotice($id: Int!) {
+    deleteNotice(id: $id) {
+      deleted
+      id
     }
   }
 `;

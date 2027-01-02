@@ -1,5 +1,6 @@
+import { useFeedbackToast } from "../context/ToastContext";
 import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { ExamEvaluateSkeleton } from "../components/Skeletons";
 import { useMutation, useQuery } from "@apollo/client";
 import {
@@ -50,6 +51,7 @@ export const ExamEvaluatePage: React.FC = () => {
 
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  useFeedbackToast({ success: successMsg, error });
   const [evalDrafts, setEvalDrafts] = useState<EvalDraftMap>({});
 
   const exam = data?.exam;
@@ -150,9 +152,6 @@ export const ExamEvaluatePage: React.FC = () => {
               </p>
             </div>
             <div className="toolbar">
-              <Link className="btn btn-sm" to="/exams">
-                Back to Exams
-              </Link>
               {!exam.resultsPublished && (
                 <button type="button" className="btn btn-sm btn-primary" onClick={publishResults}>
                   Publish Results

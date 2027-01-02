@@ -323,6 +323,18 @@ export const AssignmentDashboard: React.FC = () => {
         ))}
       </section>
 
+      {role === "student" && upcomingAssignments
+        .filter((record) => {
+          const deadline = deadlineTime(record.activity.deadline);
+          return statusFor(record) === "Pending" && deadline !== null && deadline >= now && deadline - now <= 3 * 24 * 60 * 60 * 1000;
+        })
+        .slice(0, 1)
+        .map((record) => (
+          <div className="notice-box warning" role="status" key={`deadline-${record.activity.id}`}>
+            Upcoming deadline: <strong>{record.activity.title}</strong> for {record.course.code} is due {formatDeadline(record.activity.deadline)}.
+          </div>
+        ))}
+
       <section className="dash-section-card" aria-labelledby="assignment-actions-title">
         <div className="dash-section-header">
           <div>

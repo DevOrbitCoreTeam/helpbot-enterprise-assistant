@@ -4,7 +4,7 @@ import {
   useUploadLimits,
 } from "../hooks/useUploadLimits";
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import {
   BarChart3,
@@ -56,6 +56,7 @@ import {
 import { MarkdownEditor, SafeMarkdown } from "../components/SafeMarkdown";
 import { CourseDetailSkeleton } from "../components/Skeletons";
 import { StudentAcademicAnalysisModal } from "../components/StudentAcademicAnalysisModal";
+import { SubmissionGradingControl } from "../components/SubmissionGradingControl";
 
 type WorkspaceTab =
   | "overview"
@@ -128,6 +129,7 @@ function formatBytes(bytes?: number | null): string {
 
 export const CourseDetailPage: React.FC = () => {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const courseId = Number(id);
   const { user, isSuperAdmin, hasPermission } = useAuth();
   const role = user?.role || "student";
@@ -152,7 +154,9 @@ export const CourseDetailPage: React.FC = () => {
     : effectiveScope !== "student";
   const canManage = canManageAssignments || canManageMaterials || effectiveScope !== "student";
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() =>
+    searchParams.get("tab") === "assignments" ? "assignments" : "overview"
+  );
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   useFeedbackToast({ success: successMsg, error });
@@ -208,7 +212,9 @@ export const CourseDetailPage: React.FC = () => {
   const [submissionInputKeys, setSubmissionInputKeys] = useState<Record<number, number>>({});
 
   // Assignment creation & submission state
-  const [showNewActivity, setShowNewActivity] = useState(false);
+  const [showNewActivity, setShowNewActivity] = useState(
+    () => searchParams.get("action") === "create"
+  );
   const [newAct, setNewAct] = useState({
     title: "",
     instructions: "",
@@ -550,7 +556,7 @@ export const CourseDetailPage: React.FC = () => {
     });
   };
 
-  const handleGradeSub = async (subId: number) => {
+  const handleGradeSub = async (subId: number): Promise<boolean> => {
     setError("");
     setSuccessMsg("");
     const draft = gradeDrafts[subId] || { marksAwarded: 0, feedback: "", status: "Graded" };
@@ -565,8 +571,10 @@ export const CourseDetailPage: React.FC = () => {
       });
       setSuccessMsg("Evaluation and feedback saved.");
       await refetch();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save evaluation.");
+      return false;
     }
   };
 
@@ -1440,56 +1448,22 @@ export const CourseDetailPage: React.FC = () => {
                                           </div>
                                         )}
                                       </td>
-                                      <td>
-                                        <input
-                                          type="number"
-                                          min="0"
-                                          max={act.maxMarks}
-                                          step="0.5"
-                                          className="erp-input"
-                                          style={{ width: 80 }}
-                                          value={gradeDrafts[sub.id]?.marksAwarded ?? 0}
-                                          onChange={(e) =>
-                                            setGradeDrafts((prev) => ({
-                                              ...prev,
-                                              [sub.id]: {
-                                                ...(prev[sub.id] || {
-                                                  feedback: "",
-                                                  status: "Graded",
-                                                }),
-                                                marksAwarded: Number(e.target.value),
-                                              },
-                                            }))
-                                          }
-                                        />
-                                      </td>
-                                      <td>
-                                        <input
-                                          className="erp-input"
-                                          placeholder="Feedback..."
-                                          value={gradeDrafts[sub.id]?.feedback ?? ""}
-                                          onChange={(e) =>
-                                            setGradeDrafts((prev) => ({
-                                              ...prev,
-                                              [sub.id]: {
-                                                ...(prev[sub.id] || {
-                                                  marksAwarded: 0,
-                                                  status: "Graded",
-                                                }),
-                                                feedback: e.target.value,
-                                              },
-                                            }))
-                                          }
-                                        />
-                                      </td>
+                                      <td>{sub.marksAwarded ?? "—"}</td>
+                                      <td>{sub.feedback || "—"}</td>
                                       <td className="col-action">
-                                        <button
-                                          type="button"
-                                          className="btn btn-sm btn-primary"
-                                          onClick={() => void handleGradeSub(sub.id)}
-                                        >
-                                          Grade
-                                        </button>
+                                        <SubmissionGradingControl
+                                          submission={sub}
+                                          maxMarks={act.maxMarks}
+                                          draft={gradeDrafts[sub.id]}
+                                          errorMessage={error}
+                                          onDraftChange={(draft) =>
+                                            setGradeDrafts((previous) => ({
+                                              ...previous,
+                                              [sub.id]: draft,
+                                            }))
+                                          }
+                                          onGrade={() => handleGradeSub(sub.id)}
+                                        />
                                       </td>
                                     </tr>
                                   ))}

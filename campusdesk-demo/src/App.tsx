@@ -93,17 +93,34 @@ const AssignmentDashboard = React.lazy(() =>
   }))
 );
 
-const AssignmentRoutePlaceholder: React.FC<{ title: string }> = ({ title }) =>
-  title === "Assignments" ? (
-    <React.Suspense fallback={<p role="status">Loading assignment dashboard…</p>}>
-      <AssignmentDashboard />
-    </React.Suspense>
-  ) : (
+const AssignmentWorkspace = React.lazy(() =>
+  import("./pages/AssignmentWorkspacePage").then(({ AssignmentWorkspacePage }) => ({
+    default: AssignmentWorkspacePage,
+  }))
+);
+
+const AssignmentRoutePlaceholder: React.FC<{ title: string }> = ({ title }) => {
+  if (title === "Assignments") {
+    return (
+      <React.Suspense fallback={<p role="status">Loading assignment dashboard…</p>}>
+        <AssignmentDashboard />
+      </React.Suspense>
+    );
+  }
+  if (title !== "AI Reports" && title !== "Escalations") {
+    return (
+      <React.Suspense fallback={<p role="status">Loading assignment workspace…</p>}>
+        <AssignmentWorkspace title={title} />
+      </React.Suspense>
+    );
+  }
+  return (
     <div>
       <h1>{title}</h1>
       <p>This assignment page will be implemented in a later checkpoint.</p>
     </div>
   );
+};
 
 const ASSIGNMENT_ROUTES = [
   { path: "/assignments", title: "Assignments", roles: ["hod", "professor", "student"] },

@@ -87,12 +87,23 @@ const RequireAssignmentRole: React.FC<{
   return <>{children}</>;
 };
 
-const AssignmentRoutePlaceholder: React.FC<{ title: string }> = ({ title }) => (
-  <div>
-    <h1>{title}</h1>
-    <p>This assignment page will be implemented in a later checkpoint.</p>
-  </div>
+const AssignmentDashboard = React.lazy(() =>
+  import("./components/AssignmentDashboard").then(({ AssignmentDashboard: Dashboard }) => ({
+    default: Dashboard,
+  }))
 );
+
+const AssignmentRoutePlaceholder: React.FC<{ title: string }> = ({ title }) =>
+  title === "Assignments" ? (
+    <React.Suspense fallback={<p role="status">Loading assignment dashboard…</p>}>
+      <AssignmentDashboard />
+    </React.Suspense>
+  ) : (
+    <div>
+      <h1>{title}</h1>
+      <p>This assignment page will be implemented in a later checkpoint.</p>
+    </div>
+  );
 
 const ASSIGNMENT_ROUTES = [
   { path: "/assignments", title: "Assignments", roles: ["hod", "professor", "student"] },

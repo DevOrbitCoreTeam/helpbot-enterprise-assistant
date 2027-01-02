@@ -70,6 +70,63 @@ export const RequirePermission: React.FC<{
   return <>{children}</>;
 };
 
+const RequireAssignmentRole: React.FC<{
+  roles: readonly string[];
+  children: React.ReactNode;
+}> = ({ roles, children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <AppShellSkeleton />;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!roles.includes(user.role)) {
+    return <AccessDeniedPage requiredPermission="assignments.view" />;
+  }
+  return <>{children}</>;
+};
+
+const AssignmentDashboard = React.lazy(() =>
+  import("./components/AssignmentDashboard").then(({ AssignmentDashboard: Dashboard }) => ({
+    default: Dashboard,
+  }))
+);
+
+const AssignmentWorkspace = React.lazy(() =>
+  import("./pages/AssignmentWorkspacePage").then(({ AssignmentWorkspacePage }) => ({
+    default: AssignmentWorkspacePage,
+  }))
+);
+
+const AssignmentRoutePlaceholder: React.FC<{ title: string }> = ({ title }) => {
+  const { user } = useAuth();
+  if (title === "Assignments" && user?.role !== "hod") {
+    return (
+      <React.Suspense fallback={<p role="status">Loading assignment dashboard…</p>}>
+        <AssignmentDashboard />
+      </React.Suspense>
+    );
+  }
+  return (
+    <React.Suspense fallback={<p role="status">Loading assignment workspace…</p>}>
+      <AssignmentWorkspace title={title} />
+    </React.Suspense>
+  );
+};
+
+const ASSIGNMENT_ROUTES = [
+  { path: "/assignments", title: "Assignments", roles: ["hod", "professor", "student"] },
+  { path: "/assignments/create", title: "Create Assignment", roles: ["hod", "professor"] },
+  { path: "/assignments/submissions", title: "Submissions", roles: ["hod", "professor"] },
+  { path: "/assignments/reports", title: "AI Reports", roles: ["hod"] },
+  { path: "/assignments/escalations", title: "Escalations", roles: ["hod"] },
+  { path: "/assignments/ai-eval", title: "AI Evaluation", roles: ["professor"] },
+  { path: "/assignments/grading", title: "Grading", roles: ["professor"] },
+  { path: "/assignments/my-submissions", title: "My Submissions", roles: ["student"] },
+  { path: "/assignments/grades", title: "Marks & Feedback", roles: ["student"] },
+] as const;
+
 const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
@@ -335,6 +392,17 @@ export const AppRoutes: React.FC = () => (
           </RequirePermission>
         }
       />
+      {ASSIGNMENT_ROUTES.map((route) => (
+        <Route
+          key={route.path}
+          path={route.path}
+          element={
+            <RequireAssignmentRole roles={route.roles}>
+              <AssignmentRoutePlaceholder title={route.title} />
+            </RequireAssignmentRole>
+          }
+        />
+      ))}
     </Route>
     <Route path="*" element={<Navigate to="/dashboard" replace />} />
   </Routes>

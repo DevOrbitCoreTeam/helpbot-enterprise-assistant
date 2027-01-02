@@ -849,6 +849,107 @@
   }
 }
 
+.assignment-dashboard-lower-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 16px;
+}
+
+.assignment-course-chart,
+.assignment-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.assignment-chart-row {
+  display: grid;
+  grid-template-columns: minmax(56px, 0.4fr) minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 10px;
+}
+
+.assignment-chart-label {
+  overflow: hidden;
+  color: var(--erp-text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assignment-chart-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--erp-surface-subtle);
+}
+
+.assignment-chart-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--erp-brand-orange);
+}
+
+.assignment-chart-value {
+  color: var(--erp-text-primary);
+  font-size: 12px;
+  text-align: right;
+}
+
+.assignment-summary-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--erp-border);
+}
+
+.assignment-summary-row:last-child {
+  border-bottom: 0;
+}
+
+.assignment-summary-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.assignment-summary-main strong,
+.assignment-summary-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assignment-summary-main strong {
+  color: var(--erp-text-primary);
+  font-size: 13px;
+}
+
+.assignment-summary-main span,
+.assignment-summary-deadline {
+  color: var(--erp-text-muted);
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .assignment-dashboard-lower-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .assignment-summary-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .assignment-summary-deadline {
+    grid-column: 1;
+  }
+}
+
 @media (max-width: 520px) {
   .dash-services-grid.cols-3,
   .dash-services-grid.cols-4 {

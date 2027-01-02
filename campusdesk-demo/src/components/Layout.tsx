@@ -111,7 +111,36 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+interface AssignmentNavItem {
+  path: string;
+  label: string;
+  roles: readonly string[];
+}
+
+const ASSIGNMENT_NAV_ITEMS: AssignmentNavItem[] = [
+  { path: "/assignments", label: "Assignment Index", roles: ["hod"] },
+  { path: "/assignments/submissions", label: "Student Submissions", roles: ["hod"] },
+  { path: "/assignments/reports", label: "AI Reports", roles: ["hod"] },
+  { path: "/assignments/escalations", label: "Escalations", roles: ["hod"] },
+  { path: "/assignments/create", label: "Create Assignment", roles: ["professor"] },
+  { path: "/assignments/submissions", label: "Submissions", roles: ["professor"] },
+  { path: "/assignments/ai-eval", label: "AI Evaluation", roles: ["professor"] },
+  { path: "/assignments/grading", label: "Grading", roles: ["professor"] },
+  { path: "/assignments", label: "Available Assignments", roles: ["student"] },
+  { path: "/assignments/my-submissions", label: "My Submissions", roles: ["student"] },
+  { path: "/assignments/grades", label: "Marks & Feedback", roles: ["student"] },
+];
+
 function resolvePageTitle(pathname: string): string {
+  if (pathname === "/assignments") return "Assignments";
+  if (pathname === "/assignments/create") return "Create Assignment";
+  if (pathname === "/assignments/submissions") return "Assignment Submissions";
+  if (pathname === "/assignments/reports") return "AI Reports";
+  if (pathname === "/assignments/escalations") return "Assignment Escalations";
+  if (pathname === "/assignments/ai-eval") return "AI Evaluation";
+  if (pathname === "/assignments/grading") return "Assignment Grading";
+  if (pathname === "/assignments/my-submissions") return "My Submissions";
+  if (pathname === "/assignments/grades") return "Marks & Feedback";
   if (pathname === "/dashboard") return "Dashboard";
   if (pathname === "/settings" || pathname.startsWith("/settings/")) return "Settings";
   if (pathname === "/change-password") return "Change Password";
@@ -448,6 +477,39 @@ export const Layout: React.FC = () => {
                 </SafeNavLink>
               </li>
             ))}
+            {ASSIGNMENT_NAV_ITEMS.some((item) => item.roles.includes(user.role)) && (
+              <li>
+                <details
+                  className="assignment-nav-group"
+                  open={location.pathname.startsWith("/assignments")}
+                >
+                  <summary className="nav-link">
+                    {renderNavIcon("assignments")}
+                    <span className="nav-link-text">
+                      <span className="nav-link-title">
+                        {user.role === "student" ? "Assignments" : "Assignment Management"}
+                      </span>
+                      <small>Manage coursework</small>
+                    </span>
+                  </summary>
+                  <ul className="assignment-nav-sublist">
+                    {ASSIGNMENT_NAV_ITEMS.filter((item) => item.roles.includes(user.role)).map((item) => (
+                      <li key={`${user.role}-${item.path}`}>
+                        <SafeNavLink
+                          className={({ isActive }) =>
+                            `assignment-nav-link ${isActive ? "active" : ""}`
+                          }
+                          to={item.path}
+                          onClick={() => setMobileNavOpen(false)}
+                        >
+                          {item.label}
+                        </SafeNavLink>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            )}
           </ul>
         </nav>
 

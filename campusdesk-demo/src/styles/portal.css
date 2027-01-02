@@ -358,6 +358,61 @@ input[type="radio"] {
   text-overflow: ellipsis;
 }
 
+.assignment-nav-group > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.assignment-nav-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.assignment-nav-group > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--erp-duration-fast) var(--erp-ease);
+}
+
+.assignment-nav-group[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.assignment-nav-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0 0 0 18px;
+  list-style: none;
+}
+
+.assignment-nav-link {
+  display: block;
+  padding: 7px 11px;
+  border-radius: var(--erp-radius-md);
+  color: var(--erp-sidebar-text);
+  text-decoration: none;
+  font-size: var(--erp-text-sm);
+  transition:
+    background-color var(--erp-duration-fast) var(--erp-ease),
+    color var(--erp-duration-fast) var(--erp-ease);
+}
+
+.assignment-nav-link:hover,
+.assignment-nav-link.active {
+  background-color: var(--erp-sidebar-active-bg);
+  color: var(--erp-sidebar-text-strong);
+}
+
+.assignment-nav-link.active {
+  font-weight: 600;
+}
+
 .nav-link:hover {
   background-color: var(--erp-sidebar-elevated);
   color: var(--erp-sidebar-text-strong);

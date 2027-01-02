@@ -323,6 +323,16 @@ export const AssignmentDashboard: React.FC = () => {
         ))}
       </section>
 
+      {role === "student" && assignments.filter((record) => record.activity.isPublished).length > 0 && (
+        <div className="notice-box info" role="status">
+          {assignments.filter((record) => record.activity.isPublished).length} published assignment(s) are available. <Link to="/assignments">Review assignments</Link>.
+        </div>
+      )}
+      {role === "student" && studentCounts.evaluated > 0 && (
+        <div className="notice-box success" role="status">
+          Marks and feedback are available for {studentCounts.evaluated} evaluated assignment(s). <Link to="/assignments/grades">View results</Link>.
+        </div>
+      )}
       {role === "student" && upcomingAssignments
         .filter((record) => {
           const deadline = deadlineTime(record.activity.deadline);

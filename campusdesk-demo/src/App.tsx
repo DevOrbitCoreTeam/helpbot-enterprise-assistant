@@ -100,31 +100,24 @@ const AssignmentWorkspace = React.lazy(() =>
 );
 
 const AssignmentRoutePlaceholder: React.FC<{ title: string }> = ({ title }) => {
-  if (title === "Assignments") {
+  const { user } = useAuth();
+  if (title === "Assignments" && user?.role !== "hod") {
     return (
       <React.Suspense fallback={<p role="status">Loading assignment dashboard…</p>}>
         <AssignmentDashboard />
       </React.Suspense>
     );
   }
-  if (title !== "AI Reports" && title !== "Escalations") {
-    return (
-      <React.Suspense fallback={<p role="status">Loading assignment workspace…</p>}>
-        <AssignmentWorkspace title={title} />
-      </React.Suspense>
-    );
-  }
   return (
-    <div>
-      <h1>{title}</h1>
-      <p>This assignment page will be implemented in a later checkpoint.</p>
-    </div>
+    <React.Suspense fallback={<p role="status">Loading assignment workspace…</p>}>
+      <AssignmentWorkspace title={title} />
+    </React.Suspense>
   );
 };
 
 const ASSIGNMENT_ROUTES = [
   { path: "/assignments", title: "Assignments", roles: ["hod", "professor", "student"] },
-  { path: "/assignments/create", title: "Create Assignment", roles: ["professor"] },
+  { path: "/assignments/create", title: "Create Assignment", roles: ["hod", "professor"] },
   { path: "/assignments/submissions", title: "Submissions", roles: ["hod", "professor"] },
   { path: "/assignments/reports", title: "AI Reports", roles: ["hod"] },
   { path: "/assignments/escalations", title: "Escalations", roles: ["hod"] },

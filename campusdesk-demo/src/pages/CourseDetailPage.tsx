@@ -1023,13 +1023,12 @@ export const CourseDetailPage: React.FC = () => {
                     </p>
                   </div>
                   {canManageAssignments && (
-                    <button
-                      type="button"
+                    <Link
                       className="btn btn-sm btn-primary"
-                      onClick={() => setShowNewActivity((prev) => !prev)}
+                      to={`/assignments/create?courseId=${course.id}`}
                     >
-                      <Plus size={15} /> {showNewActivity ? "Close Form" : "Create Assignment"}
-                    </button>
+                      <Plus size={15} /> Create Assignment
+                    </Link>
                   )}
                 </div>
 

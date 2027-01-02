@@ -70,6 +70,42 @@ export const RequirePermission: React.FC<{
   return <>{children}</>;
 };
 
+const RequireAssignmentRole: React.FC<{
+  roles: readonly string[];
+  children: React.ReactNode;
+}> = ({ roles, children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <AppShellSkeleton />;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!roles.includes(user.role)) {
+    return <AccessDeniedPage requiredPermission="assignments.view" />;
+  }
+  return <>{children}</>;
+};
+
+const AssignmentRoutePlaceholder: React.FC<{ title: string }> = ({ title }) => (
+  <div>
+    <h1>{title}</h1>
+    <p>This assignment page will be implemented in a later checkpoint.</p>
+  </div>
+);
+
+const ASSIGNMENT_ROUTES = [
+  { path: "/assignments", title: "Assignments", roles: ["hod", "professor", "student"] },
+  { path: "/assignments/create", title: "Create Assignment", roles: ["professor"] },
+  { path: "/assignments/submissions", title: "Submissions", roles: ["hod", "professor"] },
+  { path: "/assignments/reports", title: "AI Reports", roles: ["hod"] },
+  { path: "/assignments/escalations", title: "Escalations", roles: ["hod"] },
+  { path: "/assignments/ai-eval", title: "AI Evaluation", roles: ["professor"] },
+  { path: "/assignments/grading", title: "Grading", roles: ["professor"] },
+  { path: "/assignments/my-submissions", title: "My Submissions", roles: ["student"] },
+  { path: "/assignments/grades", title: "Marks & Feedback", roles: ["student"] },
+] as const;
+
 const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
@@ -335,6 +371,17 @@ export const AppRoutes: React.FC = () => (
           </RequirePermission>
         }
       />
+      {ASSIGNMENT_ROUTES.map((route) => (
+        <Route
+          key={route.path}
+          path={route.path}
+          element={
+            <RequireAssignmentRole roles={route.roles}>
+              <AssignmentRoutePlaceholder title={route.title} />
+            </RequireAssignmentRole>
+          }
+        />
+      ))}
     </Route>
     <Route path="*" element={<Navigate to="/dashboard" replace />} />
   </Routes>
